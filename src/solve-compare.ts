@@ -95,6 +95,34 @@ export function fmtLen(m: number): string {
   return `${m.toFixed(3)} m`;
 }
 
+// The timing a result carries: the coarse no-atmosphere fix, then, for a
+// corrected configuration only, the corrected re-solve seeded by it.
+export interface SolveTimes {
+  computeMs: number;
+  coarseMs: number;
+  correctedMs: number;
+  corrections: Corrections;
+}
+
+// Whether a result's compute time includes the corrected stage. Decided by the
+// correction set, not by the measured time, which can read 0 on a coarse clock.
+export function hasCorrectedStage(r: SolveTimes): boolean {
+  return r.corrections.ionosphere || r.corrections.troposphere;
+}
+
+// A result's compute time, as measured when it was solved, named by the stages
+// it covers. RAW is the coarse stage alone.
+export function computeCell(r: SolveTimes, digits: number): string {
+  return `${r.computeMs.toFixed(digits)} ms · ${hasCorrectedStage(r) ? "coarse + corrected" : "coarse only"}`;
+}
+
+// The same with the time of each stage.
+export function computeLabel(r: SolveTimes, digits = 1): string {
+  return hasCorrectedStage(r)
+    ? `${r.computeMs.toFixed(digits)} ms (coarse ${r.coarseMs.toFixed(digits)} + corrected ${r.correctedMs.toFixed(digits)})`
+    : `${r.computeMs.toFixed(digits)} ms (coarse only)`;
+}
+
 function modelNames(c: Corrections): string {
   const names: string[] = [];
   if (c.ionosphere) names.push("Klobuchar ionosphere");

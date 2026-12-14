@@ -75,8 +75,11 @@ import {
   CORR_KEYS,
   SolveCache,
   compareSolves,
+  computeCell,
+  computeLabel,
   corrLabelFor,
   fmtLen,
+  hasCorrectedStage,
   shiftNote,
   type CorrKey,
 } from "./solve-compare";
@@ -320,14 +323,6 @@ const solveCache = new SolveCache<SppData, Record<CorrKey, SppResult>>();
 // is never labelled with a mask it was not solved at.
 function activeLabelFor(r: SppResult): string {
   return `${corrLabelFor(r.corrections)} · MASK ${r.elevationMaskDeg}°`;
-}
-
-// Compute time of a result as measured when it was solved: both stages for a
-// corrected configuration, the coarse stage alone for RAW.
-function computeLabel(r: SppResult, digits = 1): string {
-  return r.correctedMs > 0
-    ? `${r.computeMs.toFixed(digits)} ms (coarse ${r.coarseMs.toFixed(digits)} + corrected ${r.correctedMs.toFixed(digits)})`
-    : `${r.computeMs.toFixed(digits)} ms (coarse only)`;
 }
 
 // Satellites whose elevation the engine could not resolve at reception. The
@@ -1052,7 +1047,7 @@ function renderSolve(dual: DualSolve) {
     ["SATS USED", `${r.usedSats.length}`, `${c.usedSats.length}`],
     ["HEIGHT", `${r.geodetic.heightM.toFixed(2)} m`, `${c.geodetic.heightM.toFixed(2)} m`],
     ["RESID RMS", fmtLen(r.residualRmsM), fmtLen(c.residualRmsM)],
-    ["COMPUTE · BOTH STAGES", `${r.computeMs.toFixed(2)} ms`, `${c.computeMs.toFixed(2)} ms`],
+    ["COMPUTE", computeCell(r, 2), computeCell(c, 2)],
   ];
   $("solve-compare").innerHTML =
     `<div class="cmp-row cmp-head"><span class="k"></span><span class="v">${activeLabelFor(r)}</span><span class="v amber">${cfg}</span></div>` +
@@ -2515,8 +2510,8 @@ function refreshSolveOverlay() {
     ["RX CLOCK", `${(r.rxClockS * 1e3).toFixed(5)} ms`, `${(c.rxClockS * 1e3).toFixed(5)} ms`],
     ["RESID RMS", fmtLen(r.residualRmsM), fmtLen(c.residualRmsM)],
     ["COARSE STAGE", `${r.coarseMs.toFixed(3)} ms`, `${c.coarseMs.toFixed(3)} ms`],
-    ["CORRECTED STAGE", "·", c.correctedMs > 0 ? `${c.correctedMs.toFixed(3)} ms` : "·"],
-    ["COMPUTE · BOTH STAGES", `${r.computeMs.toFixed(3)} ms`, `${c.computeMs.toFixed(3)} ms`],
+    ["CORRECTED STAGE", "·", hasCorrectedStage(c) ? `${c.correctedMs.toFixed(3)} ms` : "·"],
+    ["COMPUTE", computeCell(r, 3), computeCell(c, 3)],
   ];
   const rawCfg = activeLabelFor(r);
 
