@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  parseRefreshManifest,
+  summarizeFreshness,
+  summarizeTleGroup,
+  tleEpochFromLine1,
+} from "../src/tle-freshness.js";
+
+const NOW = Date.parse("2026-12-13T20:30:00Z");
+
+// A two-line record with the given epoch field (YYDDD.DDDDDDDD); the other
+// columns are copied from a real BeiDou set and do not affect the epoch.
+function record(name: string, epochField: string): string {
+  return [
+    name,
+    `1 43539U 18057A   ${epochField}  .00000002  00000+0  00000+0 0  9992`,
+    "2 43539  55.2202 161.5622 0108322 235.4461 139.6843  1.00251574 30862",
+  ].join("\n");
+}
+
+test("TLE epoch field reads as UTC with the day fraction", () => {
+  const epoch = tleEpochFromLine1(`1 43539U 18057A   26340.50000000  .00000002  00000+0  00000+0 0  9992`);
+  assert.equal(epoch?.toISOString(), "2026-12-06T12:00:00.000Z");
+});
+
+test("a fresh manifest with one old BeiDou record is flagged as stale", () => {
+  const manifest = parseRefreshManifest({
+    refreshedAt: "2026-12-13T20:01:02Z",
+    sources: { "gps-ops": "celestrak", beidou: "celestrak" },
+    fetched: { "gps-ops": "2026-12-13T19:59:36Z", beidou: "2026-12-13T20:00:47Z" },
+  });
+  const gps = summarizeTleGroup(
+    "gps-ops",
+    "GPS",
+    [record("GPS BIIF-1 (PRN 25)", "26347.25000000"), record("GPS BIIF-2 (PRN 01)", "26347.50000000")].join("\n"),
+    2,
+    NOW,
+  );
+  const beidou = summarizeTleGroup(
+    "beidou",
+    "BeiDou",
+    [record("BEIDOU-3 M1 (C19)", "26347.00000000"), record("BEIDOU-2 IGSO-7 (C10)", "26340.97583929")].join("\n"),
+    2,
+    NOW,
+  );
+  assert.equal(gps.staleCount, 0);
+  assert.equal(beidou.staleCount, 1);
+  assert.equal(beidou.oldest?.toISOString().slice(0, 10), "2026-12-06");
+
+  const summary = summarizeFreshness(manifest, [gps, beidou]);
+  assert.equal(summary.stale, true);
+  assert.equal(summary.retrieval, "TLE · SOURCE CELESTRAK · REFRESHED 2026-12-13 20:01 UTC");
+  assert.match(summary.age, /4 RECORDS/);
+  assert.match(summary.age, /EPOCHS 2026-12-06 23:25 UTC → 2026-12-13 12:00 UTC/);
+  assert.match(summary.age, /1 AT LEAST 3 DAYS OLD \(BEIDOU 1\)/);
+  assert.match(summary.detail, /BeiDou: 2 records.*retrieved 2026-12-13 20:00 UTC/);
+});
+
+test("a missing manifest leaves source and refresh time unknown", () => {
+  const manifest = parseRefreshManifest(null);
+  assert.equal(manifest.source, "unknown");
+  const summary = summarizeFreshness(manifest, [
+    summarizeTleGroup("gps-ops", "GPS", record("GPS", "26347.50000000"), 1, NOW),
+  ]);
+  assert.equal(summary.retrieval, "TLE · SOURCE UNKNOWN · REFRESHED unknown");
+  assert.equal(summary.stale, false);
+});
+
+test("records the engine rejected count as skipped", () => {
+  const group = summarizeTleGroup(
+    "galileo",
+    "Galileo",
+    [record("GSAT0101", "26347.50000000"), record("GSAT0102", "26347.50000000")].join("\n"),
+    1,
+    NOW,
+  );
+  assert.equal(group.records, 2);
+  assert.equal(group.skipped, 1);
+  assert.match(summarizeFreshness(parseRefreshManifest({}), [group]).age, /1 SKIPPED/);
+});

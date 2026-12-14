@@ -61,6 +61,15 @@ import {
 } from "./snippets";
 import { passTimingLabel } from "./pass-labels";
 import {
+  UNKNOWN_MANIFEST,
+  parseRefreshManifest,
+  summarizeFreshness,
+  summarizeTleGroup,
+  utcMinute,
+  type RefreshManifest,
+  type TleGroupAge,
+} from "./tle-freshness";
+import {
   CORR_KEYS,
   SolveCache,
   compareSolves,
@@ -220,98 +229,57 @@ function validateTleText(text: string, label: string): string {
   return text;
 }
 
-let tleRefreshedAt: Date | null = null;
+// Retrieval and orbital age are reported separately: the refresh manifest says
+// when and from where the files were fetched; each record's epoch says how old
+// its orbit is.
+let tleManifest: RefreshManifest = UNKNOWN_MANIFEST;
+const CONSTELLATION_LABEL: Record<Constellation, string> = {
+  GPS: "GPS",
+  GAL: "Galileo",
+  GLO: "GLONASS",
+  BDS: "BeiDou",
+};
 
-// "3h ago" style relative age for the refresh manifest the daily job writes.
-function timeAgo(from: Date): string {
-  const mins = Math.max(0, Math.round((Date.now() - from.getTime()) / 60000));
-  if (mins < 60) return `${mins}m ago`;
-  const hours = Math.round(mins / 60);
-  if (hours < 48) return `${hours}h ago`;
-  return `${Math.round(hours / 24)}d ago`;
-}
-
-// Where the served element sets came from. The refresh job records a source
-// per group: CelesTrak normally; Space-Track (18 SDS) when CelesTrak refused
-// the fetch, in which case the citation has to say so.
-let tleSourceLabel = "celestrak";
-
-function describeTleSources(sources: Record<string, string> | undefined): string {
-  const values = Object.values(sources ?? {});
-  if (!values.includes("space-track")) return "celestrak";
-  return values.every((v) => v === "space-track") ? "space-track.org (18 SDS)" : "celestrak + space-track.org (18 SDS)";
-}
+// The manifest and the element-set files change twice a day under fixed URLs,
+// so the browser revalidates them on every page load (`no-cache`) instead of
+// reusing a cached copy for as long as the CDN's max-age allows. Hashed build
+// assets keep their long caching.
+const REVALIDATE: RequestInit = { cache: "no-cache" };
 
 async function loadTleRefreshManifest(): Promise<void> {
   try {
-    const r = await okFetch("/data/tle-refresh.json");
-    const data = (await r.json()) as { refreshedAt?: string; sources?: Record<string, string> };
-    const t = data.refreshedAt ? new Date(data.refreshedAt) : null;
-    if (t && Number.isFinite(t.getTime())) tleRefreshedAt = t;
-    tleSourceLabel = describeTleSources(data.sources);
+    const r = await okFetch("/data/tle-refresh.json", REVALIDATE);
+    tleManifest = parseRefreshManifest(await r.json());
   } catch {
-    tleRefreshedAt = null;
-    tleSourceLabel = "celestrak";
+    tleManifest = UNKNOWN_MANIFEST;
   }
 }
 
 async function fetchBundledTle(file: string): Promise<string> {
-  return validateTleText(await (await okFetch(`/data/${file}.tle`)).text(), file);
+  return validateTleText(await (await okFetch(`/data/${file}.tle`, REVALIDATE)).text(), file);
 }
 
 async function loadTleSource(entry: (typeof CELESTRAK_GROUPS)[number]): Promise<LoadedTleSource> {
   // Element sets ship with the site and a scheduled job refreshes them from
-  // CelesTrak once a day, so visitors read CDN data at most a day old and
-  // CelesTrak sees one fetch per day instead of one per page load (their
-  // usage guidance; per-visitor gp.php traffic gets an IP throttled). The
-  // epoch-age readout below stays honest about the data's actual age.
+  // CelesTrak twice a day, so CelesTrak sees a few fetches per day instead of
+  // one per page load (their usage guidance; per-visitor gp.php traffic gets an
+  // IP throttled). The footer reports retrieval time and record epochs apart.
   const text = await fetchBundledTle(entry.file);
   return { ...entry, text, mode: "daily" };
 }
 
-function tleEpochFromLine1(line: string): Date | null {
-  const ep = line.slice(18, 32).trim();
-  if (!/^\d{5}/.test(ep)) return null;
-  const yy = Number(ep.slice(0, 2));
-  const year = yy < 57 ? 2000 + yy : 1900 + yy;
-  const doy = Number(ep.slice(2));
-  if (!Number.isFinite(doy)) return null;
-  return new Date(Date.UTC(year, 0, 1) + (doy - 1) * 86400000);
-}
-
-function firstTleEpoch(text: string): Date | null {
-  for (const line of text.split(/\r?\n/)) {
-    if (!line.startsWith("1 ")) continue;
-    return tleEpochFromLine1(line);
-  }
-  return null;
-}
-
-function primaryTleEpoch(sources: LoadedTleSource[]): Date | null {
-  const gps = sources.find((s) => s.file === "gps-ops");
-  if (gps) {
-    const epoch = firstTleEpoch(gps.text);
-    if (epoch) return epoch;
-  }
-  for (const src of sources) {
-    const epoch = firstTleEpoch(src.text);
-    if (epoch) return epoch;
-  }
-  return null;
-}
-
-function updateTleFreshnessFoot(sources: LoadedTleSource[]): void {
+function updateTleFreshnessFoot(groups: TleGroupAge[]): void {
   const foot = $("legend-foot");
-  const epoch = primaryTleEpoch(sources);
-  if (!epoch) {
-    foot.textContent = `TLE · ${tleSourceLabel.toUpperCase()} · EPOCH UNKNOWN`;
-    foot.classList.add("stale");
-    return;
-  }
-  const ageDays = Math.max(0, Math.floor((Date.now() - epoch.getTime()) / 86400000));
-  const refreshed = tleRefreshedAt ? `REFRESHED ${timeAgo(tleRefreshedAt).toUpperCase()}` : "DAILY REFRESH";
-  foot.textContent = `TLE · ${tleSourceLabel.toUpperCase()} · ${refreshed} · EPOCH ${epoch.toISOString().slice(0, 10)}`;
-  foot.classList.toggle("stale", ageDays >= 3);
+  const summary = summarizeFreshness(tleManifest, groups);
+  const retrieval = document.createElement("span");
+  retrieval.className = "foot-line";
+  retrieval.textContent = summary.retrieval;
+  const age = document.createElement("span");
+  age.className = "foot-line";
+  age.textContent = summary.age;
+  foot.replaceChildren(retrieval, age);
+  foot.title = summary.detail;
+  foot.classList.toggle("stale", summary.stale);
 }
 
 // SOLVE-panel interactive state: which atmosphere corrections are engaged in the
@@ -386,17 +354,21 @@ async function boot() {
   await sleep(80);
 
   await loadTleRefreshManifest();
-  line(`<span class="ok">›</span> fetching real element sets · ${tleSourceLabel}`);
-  const loadedTles: LoadedTleSource[] = [];
+  line(`<span class="ok">›</span> fetching real element sets · source ${tleManifest.source}`);
+  const loadedAtMs = Date.now();
+  const tleAges: TleGroupAge[] = [];
   for (const entry of CELESTRAK_GROUPS) {
     const src = await loadTleSource(entry);
-    loadedTles.push(src);
     tleSources.push({ text: src.text, constellation: src.constellation });
     const parsed = parseTleFile(src.text, src.constellation);
     sats = sats.concat(parsed);
-    const note = tleRefreshedAt
-      ? `${tleSourceLabel} · refreshed ${timeAgo(tleRefreshedAt)}`
-      : `${tleSourceLabel} · daily refresh`;
+    const age = summarizeTleGroup(src.file, CONSTELLATION_LABEL[src.constellation], src.text, parsed.length, loadedAtMs);
+    tleAges.push(age);
+    const fetched = tleManifest.fetched[src.file];
+    const note =
+      (age.oldest && age.newest
+        ? `epochs ${utcMinute(age.oldest)} → ${utcMinute(age.newest)}`
+        : "no readable epoch") + ` · retrieved ${fetched ? utcMinute(fetched) : "unknown"}`;
     line(
       `  ${src.constellation.padEnd(3)} · <span class="em">${parsed.length}</span> satellites · ${note}`,
     );
@@ -434,7 +406,7 @@ async function boot() {
   skyPanel = new Skyplot($("skyplot") as HTMLCanvasElement, maskDeg);
   updateSkyLoopState();
   buildLegend();
-  updateTleFreshnessFoot(loadedTles);
+  updateTleFreshnessFoot(tleAges);
   buildLabControls(); // populate the conjunction + IOD satellite pickers
   await sleep(90);
 

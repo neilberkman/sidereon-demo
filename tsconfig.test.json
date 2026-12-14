@@ -16,6 +16,7 @@
     "src/rtk-panel.ts",
     "src/reception-time.ts",
     "src/solve-compare.ts",
+    "src/tle-freshness.ts",
     "tests/**/*.ts"
   ]
 }
