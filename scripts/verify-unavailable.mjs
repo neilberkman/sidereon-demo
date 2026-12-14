@@ -88,6 +88,52 @@ await check(
   },
 );
 
+// Buttons whose panel inputs are still loading stay disabled, so an early click is not lost:
+// hold the RTK and track files with both panels in view, then release them and run RTK.
+async function checkButtonsWaitForInputs(name) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  let release = () => {};
+  const held = new Promise((resolve) => (release = resolve));
+  const seen = {};
+  try {
+    for (const pattern of ["**/data/rtk/**", "**/data/track-cleanup-gsdc-mtv.json"]) {
+      await page.route(pattern, async (route) => {
+        await held;
+        await route.continue().catch(() => {});
+      });
+    }
+    await page.goto(BASE, { waitUntil: "load" });
+    await page.waitForFunction(() => window.__SIDEREON_READY === true, undefined, { timeout: 30000 });
+    await page.locator("#track-cleanup-panel").scrollIntoViewIfNeeded();
+    await page.locator("#rtk-panel").scrollIntoViewIfNeeded();
+    seen.whileHeld = await page.evaluate(() =>
+      ["rtk-run", "track-play", "track-restart"].map((id) => document.getElementById(id)?.disabled),
+    );
+    release();
+    await page.waitForFunction(
+      () => !document.getElementById("rtk-run")?.disabled && !document.getElementById("track-play")?.disabled,
+      undefined,
+      { timeout: 60000 },
+    );
+    await page.locator("#rtk-run").click();
+    await page.waitForFunction(() => document.getElementById("rtk-status")?.textContent?.trim() !== "IDLE", undefined, {
+      timeout: 10000,
+    });
+    seen.afterClick = (await page.locator("#rtk-status").textContent())?.trim() ?? "";
+    assert.deepEqual(seen.whileHeld, [true, true, true], `${name}: buttons while the inputs load`);
+    console.log(JSON.stringify({ case: name, ...seen }));
+  } catch (e) {
+    console.log(JSON.stringify({ case: name, ...seen }));
+    throw e;
+  } finally {
+    release();
+    await browser.close();
+  }
+}
+
+await checkButtonsWaitForInputs("rtk and track buttons wait for their inputs");
+
 async function checkTecOverlay(name, answer, expected) {
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
