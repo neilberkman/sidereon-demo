@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 import {
+  elementSetSources,
   parseRefreshManifest,
   summarizeFreshness,
   summarizeTleGroup,
@@ -65,6 +68,55 @@ test("a missing manifest leaves source and refresh time unknown", () => {
   ]);
   assert.equal(summary.retrieval, "TLE · SOURCE UNKNOWN · REFRESHED unknown");
   assert.equal(summary.stale, false);
+});
+
+test("a Space-Track fallback is credited with its own source and retrieval time", () => {
+  // The last run in which every group was current took all four from
+  // CelesTrak; this run CelesTrak refused Galileo and the fallback supplied it.
+  const manifest = parseRefreshManifest({
+    refreshedAt: "2026-12-13T08:01:02Z",
+    sources: { "gps-ops": "celestrak", galileo: "celestrak" },
+    fetched: { "gps-ops": "2026-12-13T19:59:36Z", galileo: "2026-12-13T07:59:10Z" },
+    files: {
+      "gps-ops": { source: "celestrak", retrieved: "2026-12-13T19:59:36Z" },
+      galileo: { source: "space-track", retrieved: "2026-12-13T20:00:41Z" },
+    },
+  });
+  const groups = [
+    summarizeTleGroup("gps-ops", "GPS", record("GPS BIIF-1 (PRN 25)", "26347.25000000"), 1, NOW),
+    summarizeTleGroup("galileo", "Galileo", record("GSAT0101", "26347.50000000"), 1, NOW),
+  ];
+  const summary = summarizeFreshness(manifest, groups);
+  assert.equal(summary.retrieval, "TLE · SOURCE CELESTRAK + SPACE-TRACK.ORG (18 SDS) · REFRESHED 2026-12-13 08:01 UTC");
+  assert.match(summary.detail, /^GPS: .*; retrieved 2026-12-13 19:59 UTC from CelesTrak$/m);
+  assert.match(summary.detail, /^Galileo: .*; retrieved 2026-12-13 20:00 UTC from space-track\.org \(18 SDS\)$/m);
+  assert.equal(elementSetSources(manifest, groups), "CelesTrak for GPS, and space-track.org (18 SDS) for Galileo");
+});
+
+test("a manifest without per-file records uses the CelesTrak fetch time only for CelesTrak groups", () => {
+  const manifest = parseRefreshManifest({
+    refreshedAt: "2026-12-13T20:01:02Z",
+    sources: { "gps-ops": "celestrak", galileo: "space-track" },
+    fetched: { "gps-ops": "2026-12-13T19:59:36Z", galileo: "2026-12-12T07:59:10Z" },
+  });
+  const groups = [
+    summarizeTleGroup("gps-ops", "GPS", record("GPS BIIF-1 (PRN 25)", "26347.25000000"), 1, NOW),
+    summarizeTleGroup("galileo", "Galileo", record("GSAT0101", "26347.50000000"), 1, NOW),
+  ];
+  const summary = summarizeFreshness(manifest, groups);
+  assert.match(summary.detail, /^GPS: .*; retrieved 2026-12-13 19:59 UTC from CelesTrak$/m);
+  assert.match(summary.detail, /^Galileo: .*; retrieved unknown \(space-track\.org \(18 SDS\)\)$/m);
+});
+
+test("the committed refresh manifest names a source and a retrieval time for every group", () => {
+  const manifest = parseRefreshManifest(
+    JSON.parse(readFileSync(join(process.cwd(), "public/data/tle-refresh.json"), "utf8")),
+  );
+  for (const group of ["gps-ops", "galileo", "glo-ops", "beidou"]) {
+    const file = manifest.files[group];
+    assert.ok(file && file.source !== "unknown", `${group} source`);
+    assert.ok(file.retrieved, `${group} retrieval time`);
+  }
 });
 
 test("record ages are summarized while the refresh manifest is still loading", () => {

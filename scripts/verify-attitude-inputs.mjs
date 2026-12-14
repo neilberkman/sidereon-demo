@@ -10,7 +10,8 @@
 // sets, the solve (with its mask slider disabled) for the observation file.
 // A fourth case holds the element-set refresh manifest: the globe must still
 // come up from the element sets, with the footer's retrieval line loading until
-// the manifest arrives.
+// the manifest arrives. The manifest it then serves records a Space-Track
+// fallback for Galileo, which the footer and the expanded globe must credit.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
@@ -176,6 +177,24 @@ await check(
   },
 );
 failObs();
+// CelesTrak refused Galileo in the latest run and the fallback supplied it; the
+// last run in which every group was current took all four from CelesTrak.
+const MIXED_MANIFEST = {
+  refreshedAt: "2026-12-13T08:01:02Z",
+  sources: { "gps-ops": "celestrak", galileo: "celestrak", "glo-ops": "celestrak", beidou: "celestrak" },
+  fetched: {
+    "gps-ops": "2026-12-13T19:59:36Z",
+    galileo: "2026-12-13T07:59:10Z",
+    "glo-ops": "2026-12-13T20:00:02Z",
+    beidou: "2026-12-13T20:00:21Z",
+  },
+  files: {
+    "gps-ops": { source: "celestrak", retrieved: "2026-12-13T19:59:36Z" },
+    galileo: { source: "space-track", retrieved: "2026-12-13T20:00:41Z" },
+    "glo-ops": { source: "celestrak", retrieved: "2026-12-13T20:00:02Z" },
+    beidou: { source: "celestrak", retrieved: "2026-12-13T20:00:21Z" },
+  },
+};
 let releaseManifest = () => {};
 const manifestHeld = new Promise((resolve) => (releaseManifest = resolve));
 await check(
@@ -183,7 +202,9 @@ await check(
   (page) =>
     page.route("**/data/tle-refresh.json", async (route) => {
       await manifestHeld;
-      await route.continue().catch(() => {});
+      await route
+        .fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MIXED_MANIFEST) })
+        .catch(() => {});
     }),
   async (page) => {
     await page.waitForFunction(() => document.getElementById("globe-host")?.classList.contains("ready"), undefined, {
@@ -191,6 +212,12 @@ await check(
     });
     const footBeforeManifest = await textOf(page, "#legend-foot");
     assert.match(footBeforeManifest, /^TLE · SOURCE AND REFRESH TIME LOADING[1-9]\d* RECORDS · EPOCHS /);
+    await page.getByRole("button", { name: "Expand globe view" }).click();
+    const sourcesBeforeManifest = await textOf(page, "#ov-globe-provenance");
+    assert.ok(
+      sourcesBeforeManifest.startsWith("Real element sets propagated by the engine's SGP4; their source is still loading. "),
+      `expanded globe before the manifest: ${sourcesBeforeManifest}`,
+    );
     releaseManifest();
     await page.waitForFunction(
       () => / · REFRESHED \d{4}-\d\d-\d\d \d\d:\d\d UTC/.test(document.getElementById("legend-foot")?.textContent ?? ""),
@@ -198,7 +225,19 @@ await check(
       { timeout: 30000 },
     );
     const foot = await textOf(page, "#legend-foot");
-    return { footBeforeManifest, foot, attitude: await attitudeResult(page) };
+    assert.match(foot, /^TLE · SOURCE CELESTRAK \+ SPACE-TRACK\.ORG \(18 SDS\) · REFRESHED 2026-12-13 08:01 UTC/);
+    const footDetail = (await page.locator("#legend-foot").getAttribute("title")) ?? "";
+    assert.match(footDetail, /^Galileo: .*; retrieved 2026-12-13 20:00 UTC from space-track\.org \(18 SDS\)$/m);
+    assert.match(footDetail, /^GPS: .*; retrieved 2026-12-13 19:59 UTC from CelesTrak$/m);
+    const sources = await textOf(page, "#ov-globe-provenance");
+    assert.ok(
+      sources.startsWith(
+        "Real element sets from CelesTrak for GPS, GLONASS and BeiDou, and space-track.org (18 SDS) for Galileo, propagated by the engine's SGP4. ",
+      ),
+      `expanded globe after the manifest: ${sources}`,
+    );
+    await page.locator("#overlay-close").click();
+    return { footBeforeManifest, sourcesBeforeManifest, foot, footDetail, sources, attitude: await attitudeResult(page) };
   },
 );
 releaseManifest();

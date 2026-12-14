@@ -15,8 +15,11 @@
 #
 # A group that cannot be refreshed keeps its previous file. tle-refresh.json
 # carries: refreshedAt + sources (advance only when every group is current in
-# this run, because they describe the oldest file served) and fetched (the last
-# CelesTrak fetch time per group, the 2-hour guard's memory, always persisted).
+# this run, because they describe the oldest file served), fetched (the last
+# CelesTrak fetch time per group, the 2-hour guard's memory, always persisted)
+# and files (per group, the source and retrieval time of the file now served,
+# from whichever provider wrote it, always persisted). Readers of a manifest
+# written before `files` existed fall back to sources + fetched.
 #
 # Environment:
 #   DATA_DIR              default public/data
@@ -49,6 +52,8 @@ logged_in=0
 celestrak_stop=0
 declare -A source=()
 declare -A fetched_now=()
+declare -A file_source=()     # source of the file written or confirmed this run
+declare -A file_retrieved=()  # its retrieval time; both empty: keep the previous record
 current=()
 failed=()
 
@@ -160,14 +165,19 @@ for group in "${TLE_GROUPS[@]}"; do
   tmp="$out.new"
   age=$(seconds_since_fetch "$group")
   if [ -n "$age" ] && [ "$age" -lt "$MIN_AGE" ] && [ -f "$out" ]; then
-    prev_source=$(state_field sources "$group")
-    source[$group]=${prev_source:-celestrak}; current+=("$group")
+    # Within the guard window the file served is the CelesTrak copy fetched at
+    # that recorded time: a fallback runs only after a CelesTrak attempt, and
+    # an attempt this recent would have been skipped.
+    source[$group]=celestrak; current+=("$group")
+    file_source[$group]=celestrak
+    file_retrieved[$group]=$(state_field fetched "$group")
     echo "$group: fetched from CelesTrak $((age / 60)) min ago, current (CelesTrak updates every 2 hours); not fetching"
     continue
   fi
   if fetch_celestrak "$group" "$tmp"; then
     mv "$tmp" "$out"; source[$group]=celestrak; current+=("$group")
     fetched_now[$group]=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    file_source[$group]=celestrak; file_retrieved[$group]=${fetched_now[$group]}
     echo "$group: refreshed from CelesTrak ($(record_count "$out") records)"
     sleep "$PAUSE"
   else
@@ -175,6 +185,7 @@ for group in "${TLE_GROUPS[@]}"; do
     echo "$group: trying the Space-Track fallback"
     if fetch_spacetrack "$group" "$tmp"; then
       mv "$tmp" "$out"; source[$group]=space-track; current+=("$group")
+      file_source[$group]=space-track; file_retrieved[$group]=$(date -u +%Y-%m-%dT%H:%M:%SZ)
       echo "$group: refreshed from Space-Track ($(record_count "$out") records)"
     else
       rm -f "$tmp"; failed+=("$group")
@@ -183,20 +194,27 @@ for group in "${TLE_GROUPS[@]}"; do
   fi
 done
 
-# Persist state: the 2-hour guard's memory always; refreshedAt/sources only
-# when every group is current.
+# Persist state: the 2-hour guard's memory and the per-file records always;
+# refreshedAt/sources only when every group is current.
 sources_in_order=()
 fetched_in_order=()
+file_sources_in_order=()
+file_retrieved_in_order=()
 for group in "${TLE_GROUPS[@]}"; do
   sources_in_order+=("${source[$group]:-}")
   fetched_in_order+=("${fetched_now[$group]:-}")
+  file_sources_in_order+=("${file_source[$group]:-}")
+  file_retrieved_in_order+=("${file_retrieved[$group]:-}")
 done
-python3 - "$STATE" "$(( ${#failed[@]} == 0 ))" "${TLE_GROUPS[@]}" "${sources_in_order[@]}" "${fetched_in_order[@]}" <<'PY'
+python3 - "$STATE" "$(( ${#failed[@]} == 0 ))" "${TLE_GROUPS[@]}" "${sources_in_order[@]}" "${fetched_in_order[@]}" \
+  "${file_sources_in_order[@]}" "${file_retrieved_in_order[@]}" <<'PY'
 import json, sys, datetime
 path, complete = sys.argv[1], sys.argv[2] == "1"
 groups = sys.argv[3:7]
 sources = sys.argv[7:11]
 fetched = sys.argv[11:15]
+file_sources = sys.argv[15:19]
+file_retrieved = sys.argv[19:23]
 try:
     doc = json.load(open(path))
 except Exception:
@@ -206,10 +224,16 @@ for g, f in zip(groups, fetched):
     if f:
         prev_fetched[g] = f
 doc["fetched"] = prev_fetched
+files = doc.get("files") or {}
+for g, src, when in zip(groups, file_sources, file_retrieved):
+    if src and when:
+        files[g] = {"source": src, "retrieved": when}
+if files:
+    doc["files"] = files
 if complete:
     doc["refreshedAt"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     doc["sources"] = dict(zip(groups, sources))
-ordered = {k: doc[k] for k in ("refreshedAt", "sources", "fetched") if k in doc}
+ordered = {k: doc[k] for k in ("refreshedAt", "sources", "fetched", "files") if k in doc}
 with open(path, "w", encoding="ascii", newline="\n") as fh:
     fh.write(json.dumps(ordered, separators=(",", ":")) + "\n")
 print(("advanced" if complete else "kept") + " refreshedAt;", "state:", json.dumps(ordered))
