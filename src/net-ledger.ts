@@ -55,3 +55,12 @@ export function pillText(state: ExhibitState, unexpectedCount: number): string {
   if (state === "failed") return "UNAVAILABLE";
   return "LOADING";
 }
+
+// What a panel shows where its result will appear while it has none: the
+// reason its inputs could not load once they have failed, otherwise its
+// pending text. Panels redraw when they scroll into view, on resize and on
+// their controls; taking the text from here keeps a failure stated through
+// every redraw.
+export function awaitingText(state: ExhibitState, failure: string | undefined, pending: string): string {
+  return state === "failed" && failure !== undefined ? failure : pending;
+}

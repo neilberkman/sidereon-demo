@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FetchLedger, pillText } from "../src/net-ledger.js";
+import { FetchLedger, awaitingText, pillText } from "../src/net-ledger.js";
 
 const BASE = "https://sidereon.dev/";
 
@@ -26,4 +26,11 @@ test("pills report loading, in-tab computation, failure and unexpected requests"
   assert.equal(pillText("ready", 0), "COMPUTED IN THIS TAB");
   assert.equal(pillText("failed", 0), "UNAVAILABLE");
   assert.equal(pillText("ready", 2), "NET 2 UNEXPECTED");
+});
+
+test("a panel whose inputs failed keeps the reason on every redraw", () => {
+  const failure = "track unavailable: fetch /data/track-cleanup-gsdc-mtv.json -> 404 Not Found";
+  assert.equal(awaitingText(undefined, undefined, "loading track…"), "loading track…");
+  assert.equal(awaitingText("failed", failure, "loading track…"), failure);
+  assert.equal(awaitingText("ready", undefined, "waiting"), "waiting");
 });

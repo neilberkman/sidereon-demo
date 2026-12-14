@@ -60,7 +60,7 @@ import {
   type CapId,
 } from "./snippets";
 import { passTimingLabel } from "./pass-labels";
-import { FetchLedger, pillText } from "./net-ledger";
+import { FetchLedger, awaitingText, pillText } from "./net-ledger";
 import { VALID_CARDS, validationCardHtml } from "./validation-cards";
 import {
   UNKNOWN_MANIFEST,
@@ -139,14 +139,19 @@ window.fetch = ((...args: Parameters<typeof fetch>) => {
   unexpected: () => unexpectedFetches.slice(),
 };
 
-// Which exhibits have their inputs, and which could not load them. A pill says
-// "COMPUTED IN THIS TAB" once its exhibit is ready and nothing unexpected was
-// fetched.
+// Which exhibits have their inputs, and which could not load them and why. A
+// pill says "COMPUTED IN THIS TAB" once its exhibit is ready and nothing
+// unexpected was fetched.
 type Exhibit = "constellation" | "solve" | "track" | "rtk" | "tec";
 const exhibitState = new Map<Exhibit, "ready" | "failed">();
-function markExhibit(exhibit: Exhibit, state: "ready" | "failed"): void {
+const exhibitFailure = new Map<Exhibit, string>();
+function markExhibit(exhibit: Exhibit, state: "ready" | "failed", failure?: string): void {
   exhibitState.set(exhibit, state);
+  if (failure !== undefined) exhibitFailure.set(exhibit, failure);
   updateNetPill();
+}
+function exhibitAwaiting(exhibit: Exhibit, pending: string): string {
+  return awaitingText(exhibitState.get(exhibit), exhibitFailure.get(exhibit), pending);
 }
 function netNote(): string {
   return unexpectedFetches.length
@@ -589,13 +594,13 @@ function setupLazyExhibits(): void {
 }
 
 function trackUnavailable(msg: string): void {
-  markExhibit("track", "failed");
+  markExhibit("track", "failed", msg);
   $("track-progress").textContent = msg;
   for (const id of ["track-play", "track-restart"]) ($(id) as HTMLButtonElement).disabled = true;
 }
 
 function rtkUnavailable(msg: string): void {
-  markExhibit("rtk", "failed");
+  markExhibit("rtk", "failed", msg);
   ($("rtk-run") as HTMLButtonElement).disabled = true;
   $("rtk-baseline").textContent = msg;
 }
@@ -1646,7 +1651,7 @@ function renderTrackPanel(): void {
   const speedVal = document.getElementById("track-speed-val");
   if (!trackData) {
     const progress = document.getElementById("track-progress");
-    if (progress) progress.textContent = "loading track…";
+    if (progress) progress.textContent = exhibitAwaiting("track", "loading track…");
     return;
   }
   if (play) play.textContent = trackState.playing ? "PAUSE" : trackState.complete ? "REPLAY" : "PLAY";
@@ -1741,7 +1746,7 @@ function renderRtkPanel(): void {
     status.classList.toggle("error", rtkState.phase === "error");
   }
   if (!rtkResult) {
-    if (baseline) baseline.textContent = rtkState.error ?? "waiting";
+    if (baseline) baseline.textContent = exhibitAwaiting("rtk", rtkState.error ?? "waiting");
     if (error) error.textContent = "waiting";
     if (ratio) ratio.textContent = "waiting";
     if (wall) wall.textContent = fmtMs(rtkState.wallMs);

@@ -85,6 +85,9 @@ npm run preview
 `screenshots/` and to assert zero console errors. `scripts/verify-solve.mjs`
 loads every exhibit, takes the page offline and re-solves, and requires the
 pill to read "COMPUTED IN THIS TAB" with no unexpected request.
+`scripts/verify-unavailable.mjs` answers the track and RTK files, then the
+engine binary, with 404 and requires both panels to keep stating the failure
+through a resize, a scroll away and back, and the speed slider.
 
 Data attribution: CelesTrak, IGS / CODE, AIUB, IERS, Natural Earth.
 MIT licensed.
