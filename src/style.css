@@ -1086,6 +1086,29 @@ main {
   color: #9fc4c8;
   margin: 0;
 }
+.valid-evidence {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 12px;
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.valid-evidence dt {
+  font-family: var(--mono);
+  color: var(--cyan);
+  white-space: nowrap;
+}
+.valid-evidence dd {
+  margin: 0;
+  color: #9fc4c8;
+}
+.valid-evidence .valid-release {
+  font-family: var(--mono);
+  color: var(--muted);
+}
 
 /* =====================================================================
    LIVE DEMO GRID
