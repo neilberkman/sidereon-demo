@@ -2,9 +2,12 @@
 // against a preview build: the track and RTK data files answer 404, and the
 // engine's WebAssembly binary answers 404. In each, the track and RTK panels
 // must show their failure, and still show it after a window resize, after
-// scrolling away and back, and after moving the track speed slider.
+// scrolling away and back, and after moving the track speed slider. The
+// page-wide error banner must stay hidden when only those data files fail, and
+// state the engine failure when the engine does not start.
 // Then the TEC panel, expanded while its IONEX file is held: the expanded view
-// must show the map once the file arrives, and the failure if it answers 404.
+// must show the map once the file arrives, and the failure if it answers 404,
+// with the page-wide banner hidden in both.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
@@ -18,6 +21,7 @@ const texts = (page) =>
     rtk: document.getElementById("rtk-baseline")?.textContent?.trim() ?? "",
     trackPill: document.getElementById("track-net-pill")?.textContent?.trim() ?? "",
     rtkPill: document.getElementById("rtk-net-pill")?.textContent?.trim() ?? "",
+    banner: document.getElementById("err-toast")?.hidden ? "" : document.getElementById("err-toast")?.textContent ?? "",
   }));
 
 async function check(name, block, expected) {
@@ -57,6 +61,8 @@ async function check(name, block, expected) {
       assert.match(t.rtk, expected.rtk, `${name}, ${step}: RTK panel reads ${JSON.stringify(t.rtk)}`);
       assert.equal(t.trackPill, "UNAVAILABLE", `${name}, ${step}: track pill`);
       assert.equal(t.rtkPill, "UNAVAILABLE", `${name}, ${step}: RTK pill`);
+      if (expected.banner === "") assert.equal(t.banner, "", `${name}, ${step}: page-wide banner`);
+      else assert.match(t.banner, expected.banner, `${name}, ${step}: page-wide banner`);
     }
     console.log(JSON.stringify({ case: name, ...seen }));
   } catch (e) {
@@ -70,12 +76,16 @@ async function check(name, block, expected) {
 await check(
   "data files 404",
   ["**/data/track-cleanup-gsdc-mtv.json", "**/data/rtk/**"],
-  { track: /^track unavailable: .*404/, rtk: /^RTK inputs unavailable: .*404/ },
+  { track: /^track unavailable: .*404/, rtk: /^RTK inputs unavailable: .*404/, banner: "" },
 );
 await check(
   "engine 404",
   ["**/*.wasm"],
-  { track: /^WebAssembly engine unavailable: /, rtk: /^WebAssembly engine unavailable: / },
+  {
+    track: /^WebAssembly engine unavailable: /,
+    rtk: /^WebAssembly engine unavailable: /,
+    banner: /^⚠ engine failed to start: /,
+  },
 );
 
 async function checkTecOverlay(name, answer, expected) {
@@ -102,8 +112,12 @@ async function checkTecOverlay(name, answer, expected) {
     );
     seen.inline = (await page.locator("#tec-stats").textContent())?.trim() ?? "";
     seen.expanded = (await page.locator("#ov-tec-stats").textContent())?.trim() ?? "";
+    seen.banner = await page.evaluate(() =>
+      document.getElementById("err-toast")?.hidden ? "" : document.getElementById("err-toast")?.textContent ?? "",
+    );
     assert.equal(seen.loading, "Loading the IONEX map…", `${name}: expanded TEC while the file loads`);
     assert.match(seen.expanded, expected, `${name}: expanded TEC after the file settled`);
+    assert.equal(seen.banner, "", `${name}: page-wide banner`);
     console.log(JSON.stringify({ case: name, ...seen }));
   } catch (e) {
     console.log(JSON.stringify({ case: name, ...seen }));
