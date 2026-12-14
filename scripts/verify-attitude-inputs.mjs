@@ -3,7 +3,8 @@
 // answer 404; the element-set files are held until the attitude panel has
 // drawn; the ABMF observation file answers 404. In each, the panel must draw
 // G09, the navigation file must be requested once, and the page must raise no
-// uncaught error.
+// uncaught error. The first two cases also switch the sub-solar toggle on and
+// off while no globe exists.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
@@ -35,6 +36,13 @@ async function attitudeResult(page) {
 function assertDrawn(name, attitude) {
   assert.equal(attitude.satellite, "G09", `${name}: attitude panel reads ${JSON.stringify(attitude.status)}`);
   assert.match(attitude.status, /^145 samples, one every 10 min · β /, `${name}: attitude status`);
+}
+
+async function setSubSolar(page, on) {
+  const toggle = page.locator("#term-toggle");
+  if ((await toggle.isChecked()) !== on) await page.locator("label.term-toggle").click();
+  assert.equal(await toggle.isChecked(), on);
+  return (await page.locator("#term-readout").textContent())?.trim() ?? "";
 }
 
 const globeReady = (page) =>
@@ -73,7 +81,10 @@ await check(
   async (page) => {
     await page.waitForFunction(() => window.__SIDEREON_READY === true, undefined, { timeout: 30000 });
     assert.equal(await globeReady(page), false);
-    return { attitude: await attitudeResult(page) };
+    const subSolarOn = await setSubSolar(page, true);
+    const subSolarOff = await setSubSolar(page, false);
+    assert.equal(subSolarOff, "sub-solar point off");
+    return { subSolarOn, subSolarOff, attitude: await attitudeResult(page) };
   },
 );
 
@@ -87,6 +98,9 @@ await check(
       await route.continue().catch(() => {});
     }),
   async (page) => {
+    const subSolarOn = await setSubSolar(page, true);
+    const subSolarOff = await setSubSolar(page, false);
+    assert.equal(subSolarOff, "sub-solar point off");
     const attitude = await attitudeResult(page);
     const globeBeforeRelease = await globeReady(page);
     assert.equal(globeBeforeRelease, false, "the globe exists before the element sets arrived");
@@ -94,7 +108,9 @@ await check(
     await page.waitForFunction(() => document.getElementById("globe-host")?.classList.contains("ready"), undefined, {
       timeout: 60000,
     });
-    return { attitude, globeBeforeRelease };
+    const subSolarWithGlobe = await setSubSolar(page, true);
+    assert.match(subSolarWithGlobe, /^sub-solar \d/);
+    return { subSolarOn, subSolarOff, attitude, globeBeforeRelease, subSolarWithGlobe };
   },
 );
 release();
