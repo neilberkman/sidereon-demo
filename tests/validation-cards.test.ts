@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { VALID_CARDS, validationCardHtml } from "../src/validation-cards.js";
+
+const card = (title: string) => {
+  const found = VALID_CARDS.find((c) => c.title === title);
+  assert.ok(found, title);
+  return found;
+};
+
+test("turn-timing and mean-of-date figures each name a release, case and metric", () => {
+  for (const title of ["GNSS TURN TIMING", "MEAN EQUATOR AND EQUINOX OF DATE"]) {
+    const evidence = card(title).evidence ?? [];
+    assert.ok(evidence.length > 0, title);
+    for (const e of evidence) {
+      assert.match(e.release, /^\d+\.\d+\.\d+$/, `${title}: ${e.value}`);
+      assert.ok(e.value.trim() && e.metric.trim() && e.source.trim(), `${title}: ${e.value}`);
+    }
+  }
+});
+
+test("cards with evidence quote no figure outside it", () => {
+  for (const c of VALID_CARDS.filter((x) => x.evidence)) {
+    // Release and reference versions, citation years and standards named by
+    // year (EME2000, IAU 2006, IERS 2010) are names, not figures.
+    const prose = c.text
+      .replace(/\b\d+\.\d+\.\d+\b/g, "")
+      .replace(/\((19|20)\d\d\)/g, "")
+      .replace(/\b[A-Z]{2,} ?(19|20)\d\d\b/g, "");
+    assert.doesNotMatch(prose, /\d/, c.title);
+  }
+});
+
+test("the call-history example names its fixture case and both yaw values", () => {
+  const evidence = card("GNSS TURN TIMING").evidence ?? [];
+  const values = evidence.map((e) => e.value);
+  assert.ok(values.includes("−3.08674 rad") && values.includes("−1.49264 rad"));
+  assert.ok(evidence.some((e) => /gnss_attitude_orekit\.json, case gps_beta_p0p3/.test(e.source)));
+});
+
+test("the mean-of-date card states the 4.3.0 change and dates its figures to 4.2.0", () => {
+  const c = card("MEAN EQUATOR AND EQUINOX OF DATE");
+  assert.match(c.text, /Since 4\.3\.0.*split TT/);
+  assert.ok((c.evidence ?? []).every((e) => e.release === "4.2.0"));
+});
+
+test("card text is escaped into HTML", () => {
+  assert.match(validationCardHtml({ title: "FRAMES & TIME", text: "a < b" }), /FRAMES &amp; TIME.*a &lt; b/);
+});

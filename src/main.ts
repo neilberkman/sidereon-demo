@@ -60,6 +60,7 @@ import {
   type CapId,
 } from "./snippets";
 import { passTimingLabel } from "./pass-labels";
+import { VALID_CARDS, validationCardHtml } from "./validation-cards";
 import {
   UNKNOWN_MANIFEST,
   parseRefreshManifest,
@@ -2249,32 +2250,8 @@ function buildCapabilities() {
   ).join("");
 }
 
-const VALID_CARDS: [string, string][] = [
-  ["SGP4", "Propagation matched against the Vallado and CelesTrak verification vectors."],
-  ["FRAMES & TIME", "TEME / GCRS / ITRS transforms checked against Skyfield and the IAU conventions, with EGM96 geoid undulations matched to PROJ."],
-  ["POSITIONING", "Positioning solutions agree to sub-micron precision with a reference trace based on IGS precise products."],
-  ["INTEGRITY", "ARAIM protection levels checked against the WG-C Reference ADD v3.0 worked example, matching the published horizontal and vertical protection levels and the intermediate quantities to their published precision."],
-  ["GNSS DATA QUALITY", "Completeness and signal-strength QC cross-checked against an independent extraction oracle on real IGS multi-GNSS stations, MP1/MP2 multipath matched to teqc +qc to sub-micrometer, and RTCM carrier-phase lock-time indicators cross-checked against an RTKLIB convbin decode."],
-  ["IERS 2010 EARTH ORIENTATION", "The tested raw CIRF, TIRF, and ITRF orientations match Orekit 13.1.10 at 0 ULP with Hipparchus 4.0.3. The GPS G03 SP3 comparison against Orekit’s factory frame agrees within 12 µm per position and 30 µm over the arc."],
-  ["DE440 SUN AND MOON", "The tested geocentric Sun and Moon state components from JPL DE440 match Orekit 13.1.10 at 0 ULP with Hipparchus 4.0.3."],
-  ["ANALYTIC SUN AND MOON", "From 1990 to 2050, the analytic GCRS Sun is within 0.0102° and the Moon is within 0.346° and 1087 km of Orekit 13.1.10’s JPL DE440 states."],
-  ["ECOM2", "Against Orekit 13.1.10 and Hipparchus 4.0.3, ECOM2 matches at 0 ULP across 12 orbit and shadow cases and 109 samples. This covers 327 acceleration components and 4,809 position, velocity, and coefficient partials."],
-  ["ORBIT DETERMINATION", "Against Orekit 13.1.10 batch least squares on the 2020-06-25 GPS G03 arc, fits estimating radiation pressure scale, constant RTN accelerations, or nine RTN terms agree within 7e-6 formal standard deviations, 4 µm in post-fit residuals, and 1e-8 in variance factors."],
-  ["ECOM2 PARAMETER ESTIMATION", "Against Orekit 13.1.10 batch least squares on the sunlit 2020-06-25 GPS G03 arc, the D0/Y0/B0, D2B1, and D4B1 estimates agree within 1.2e-6 formal standard deviations, 2.7 µm in post-fit residuals, and 1.1e-8 relative in variance factors."],
-  ["SPHERICAL-HARMONIC GRAVITY", "Against Orekit 13.1.10’s Holmes–Featherstone model on the same ICGEM files, acceleration differences are within 1.0e-15 of the acceleration magnitude through degree 36 and 8.6e-15 at degree 2190. Potentials agree within 1.4e-15 and time-variable coefficients match bit for bit."],
-  ["EMBEDDED EGM96", "Against Orekit 13.1.10’s Holmes–Featherstone model through degree and order 36, the embedded EGM96 agrees within 8.8e-16 of the acceleration magnitude and 5.1e-16 of the potential."],
-  ["J2 GRAVITY", "Orekit 13.1.10’s J2-only perturbation matches at 0 ULP for all 30 acceleration components and 90 position partials across ten GCRF cases."],
-  ["ANALYTIC PROPAGATION", "Eckstein–Hechler agrees with Orekit 13.1.10 within 2.3 µm in position over seven days. Replaying Orekit’s Brouwer–Lyddane terms agrees within 76 µm over seven days. Against numerical integration of the same zonal field, the radial difference within a day stays within 60 m with Brouwer’s published terms. The difference with Orekit’s terms is 2 to 22 km. Near-circular LEO conversions converge in 4 to 7 iterations."],
-  ["PREDICTED ORBIT SCORING", "On identical states, radial, transverse, and normal differences agree with Orekit 13.1.10’s QSW frame to 6e-16 of the difference. For IGS ultra-rapid predictions scored against final orbits, the comparison agrees within 1.3e-8 m radially and 5.2e-8 m transversely and normally."],
-  ["ECLIPSE AND RADIATION PRESSURE", "Against Orekit 13.1.10 and Hipparchus 4.0.3, the tested apparent-disc lighting ratios and gradients match at 0 ULP for single-body and non-mutual two-body eclipses. The radiation pressure comparison also checks acceleration, position partials, and radiation pressure coefficient partials across 144 cases at 0 ULP."],
-  ["GNSS TURN TIMING", "GPS and GLONASS-M noon, midnight and shadow turns start at the instant Kouba (2009) and Dilssner et al. (2011) define, solved on the trajectory to the last bit of the time argument, so every instant of a turn shares one start. Orekit 13.1.10 re-estimates the start at each requested instant with Kouba’s small-angle approximation; on circular orbits that estimate drifts by up to 3.9 s within a turn. Outside turns the two agree to 1e-13 rad."],
-  ["ECLIPSE GEOMETRY", "Against the 40-digit Montenbruck and Gill reference and quadrature, the Moon annular case differs by 8.408e-10. Earth and combined eclipses differ by up to 1.163e-9. In 144 cases, sidereon reproduced Orekit 13.1.10’s apparent-disc lighting ratios bit for bit, including grazing values up to 1.423e-6 outside [0, 1] due to floating-point error in Orekit’s formula."],
-  ["MEAN EQUATOR AND EQUINOX OF DATE", "Against Orekit 13.1.10’s IERS 2010 mean-of-date frame from 1990 to 2050, the rotation agrees to 5.9e-15 at Orekit’s TT and 1.44e-14 at sidereon’s TDB after accounting for frame bias."],
-];
 function buildValidation() {
-  $("valid-grid").innerHTML = VALID_CARDS.map(
-    ([t, d]) => `<div class="valid-card"><h3>${t}</h3><p>${d}</p></div>`,
-  ).join("");
+  $("valid-grid").innerHTML = VALID_CARDS.map(validationCardHtml).join("");
 }
 
 function buildFooterInstall() {

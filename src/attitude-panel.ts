@@ -1,5 +1,5 @@
 import { AttitudeMode } from "@neilberkman/sidereon";
-import { ATTITUDE_DATE, ATTITUDE_SATELLITES, type AttitudePoint } from "./attitude";
+import { ATTITUDE_DATE, ATTITUDE_SATELLITES, ATTITUDE_STEP_S, type AttitudePoint } from "./attitude";
 
 const modes = {
   [AttitudeMode.Nominal]: { label: "Nominal", color: "#597e87" },
@@ -168,7 +168,9 @@ export function setupAttitudePanel(load: (satellite: string) => Promise<Attitude
         key("Sun elevation β", betaColor, "line"),
         ...Object.entries(modes).filter(([mode]) => present.has(Number(mode))).map(([, mode]) => key(mode.label, mode.color)),
       ].join("");
-      status.textContent = `${samples.length} samples · β ${Math.min(...betas).toFixed(2)}° to ${Math.max(...betas).toFixed(2)}°`;
+      status.textContent =
+        `${samples.length} samples, one every ${ATTITUDE_STEP_S / 60} min · ` +
+        `β ${Math.min(...betas).toFixed(2)}° to ${Math.max(...betas).toFixed(2)}°`;
       drawChart(canvas, points);
       renderTable();
       canvas.dataset.satellite = satellite;

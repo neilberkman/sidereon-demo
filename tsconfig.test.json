@@ -17,6 +17,7 @@
     "src/reception-time.ts",
     "src/solve-compare.ts",
     "src/tle-freshness.ts",
+    "src/validation-cards.ts",
     "tests/**/*.ts"
   ]
 }

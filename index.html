@@ -269,7 +269,7 @@
                   aria-label="GPS yaw, nominal yaw, Sun elevation, and yaw mode by UTC hour"></canvas>
                 <div class="attitude-legend" id="attitude-legend"></div>
                 <div class="attitude-status" id="attitude-status" role="status">Awaiting broadcast navigation data.</div>
-                <p class="attitude-note">One ABMF broadcast orbit per satellite, extrapolated beyond its fit interval.</p>
+                <p class="attitude-note">One ABMF broadcast orbit per satellite, extrapolated beyond its fit interval. Yaw uses the 4.3 default geometric turn timing, sampled every 10 minutes: the chart shows the shape of each turn, not its start time to the second.</p>
               </div>
             </div>
           </section>
@@ -500,7 +500,10 @@
             <h2>Checked against published references.</h2>
             <p class="dek">
               Reference comparisons include Vallado’s propagation vectors, IGS orbit products,
-              and Orekit astrodynamics models.
+              and Orekit astrodynamics models. Each figure is agreement with the named
+              implementation or data on the same inputs, not by itself accuracy against
+              physical truth. Where a card lists figures, each one names the sidereon release
+              that measured it, the case and what was measured.
             </p>
           </div>
           <div class="valid-grid" id="valid-grid"></div>

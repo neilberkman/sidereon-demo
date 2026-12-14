@@ -35,7 +35,7 @@ export const ATTITUDE_SATELLITES: Readonly<Record<string, string>> = {
 
 const DAY_S = 86400;
 const WEEK_S = 7 * DAY_S;
-const ATTITUDE_STEP_S = 600;
+export const ATTITUDE_STEP_S = 600;
 const GPS_EPOCH_UNIX_S = Date.UTC(1980, 0, 6) / 1000;
 const J2000_UNIX_S = Date.UTC(2000, 0, 1, 12) / 1000;
 const START_UNIX_S = Date.parse(`${ATTITUDE_DATE}T00:00:00Z`) / 1000;
