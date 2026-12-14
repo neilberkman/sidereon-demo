@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { FetchLedger, pillText } from "../src/net-ledger.js";
+
+const BASE = "https://sidereon.dev/";
+
+test("each exhibit data file is expected once, wherever and whenever it loads", () => {
+  const ledger = new FetchLedger();
+  assert.equal(ledger.record("/data/abmf_obs.rnx", BASE), true);
+  // A panel that loads its file on first view, after the solve is already up.
+  assert.equal(ledger.record("https://sidereon.dev/data/global.ionex", BASE), true);
+  assert.equal(ledger.record("/assets/sidereon_bg-Dh0sYF_S.wasm", BASE), true);
+  assert.deepEqual(ledger.unexpected, []);
+});
+
+test("a repeated data file or any other request is unexpected", () => {
+  const ledger = new FetchLedger();
+  ledger.record("/data/gps-ops.tle", BASE);
+  assert.equal(ledger.record("/data/gps-ops.tle", BASE), false);
+  assert.equal(ledger.record("https://example.com/solve", BASE), false);
+  assert.deepEqual(ledger.unexpected, ["/data/gps-ops.tle", "https://example.com/solve"]);
+});
+
+test("pills report loading, in-tab computation, failure and unexpected requests", () => {
+  assert.equal(pillText(undefined, 0), "LOADING");
+  assert.equal(pillText("ready", 0), "COMPUTED IN THIS TAB");
+  assert.equal(pillText("failed", 0), "UNAVAILABLE");
+  assert.equal(pillText("ready", 2), "NET 2 UNEXPECTED");
+});

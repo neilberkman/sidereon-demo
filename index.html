@@ -19,15 +19,6 @@
     <!-- Persistent, featured live globe behind the whole page. -->
     <div id="globe-host"></div>
 
-    <!-- Boot overlay: brief instrument warm-up, then it clears to the live globe. -->
-    <div id="boot">
-      <div class="boot-inner">
-        <div class="boot-title">SIDEREON</div>
-        <div class="boot-sub">GNSS + ASTRODYNAMICS ENGINE · RUST CORE · SIX LANGUAGES</div>
-        <pre id="boot-log"></pre>
-      </div>
-    </div>
-
     <!-- Slim top bar: identity + section nav + a little live telemetry. -->
     <header id="hud">
       <div class="hud-group hud-left">
@@ -92,7 +83,7 @@
             <div class="hero-stage-frame">
               <div class="stage-top">
                 <span class="stage-live"><span class="lv-dot"></span>WASM LIVE · RUNNING IN THIS TAB</span>
-                <span class="net-pill" id="hero-net-pill">NET 0</span>
+                <span class="net-pill" id="hero-net-pill">LOADING</span>
               </div>
               <div class="stage-readout" id="hero-readout">
                 <div class="hr-label">SPP SOLVE IN THIS TAB · RECORDED IGS ABMF EPOCH (GUADELOUPE)</div>
@@ -117,7 +108,8 @@
             <p class="dek">
               Everything below is the same core compiled to WebAssembly, executing client-side in
               this tab. Drag the globe, drop an observer, run the solve. Maximize any panel for the
-              full detail and the underlying calculations. After load there are zero server calls.
+              full detail and the underlying calculations. Each exhibit fetches its data files once,
+              some as its panel comes into view; every solve and re-solve after that runs in this tab.
             </p>
           </div>
 
@@ -133,7 +125,7 @@
               <div class="live-stage-frame">
                 <div class="stage-top">
                   <span class="stage-live"><span class="lv-dot"></span>LIVE GLOBE · CLICK TO SET OBSERVER</span>
-                  <span class="net-pill" id="live-net-pill">NET 0</span>
+                  <span class="net-pill" id="live-net-pill">LOADING</span>
                 </div>
                 <div class="stage-readout">
                   <div class="hr-label">OBSERVER</div>
@@ -173,7 +165,7 @@
             <section class="panel live-panel" id="solve-panel">
               <div class="panel-head">
                 <span class="dot amber"></span>SOLVE · REAL IGS STATION ABMF (GUADELOUPE)
-                <span class="net-pill" id="net-pill" title="HTTP requests since the page finished loading">NET 0</span>
+                <span class="net-pill" id="net-pill" title="HTTP requests since the page finished loading">LOADING</span>
                 <button class="maximize" data-panel="solve" title="Expand" aria-label="Expand solve panel">⤢</button>
               </div>
               <div class="panel-body">
@@ -238,13 +230,13 @@
             <section class="panel live-panel" id="tec-panel">
               <div class="panel-head">
                 <span class="dot"></span>IONEX · VERTICAL TEC
-                <label class="toggle"><input type="checkbox" id="tec-toggle" /><span></span></label>
+                <label class="toggle"><input type="checkbox" id="tec-toggle" disabled /><span></span></label>
                 <button class="maximize" data-panel="tec" title="Expand" aria-label="Expand TEC map">⤢</button>
               </div>
               <div class="panel-body">
                 <canvas id="tec-map" class="tec-map"></canvas>
                 <div class="tec-scale" id="tec-scale"></div>
-                <div class="tec-stats" id="tec-stats">global VTEC map idle</div>
+                <div class="tec-stats" id="tec-stats">IONEX map loads when this panel comes into view</div>
                 <div class="slant-out" id="slant-out"></div>
               </div>
               <i class="tick tl"></i><i class="tick tr"></i><i class="tick bl"></i><i class="tick br"></i>
@@ -277,7 +269,7 @@
           <section class="panel live-panel track-panel" id="track-cleanup-panel">
             <div class="panel-head">
               <span class="dot amber"></span>TRACK CLEANUP · LIVE PHONE DRIVE
-              <span class="net-pill" id="track-net-pill">NET 0</span>
+              <span class="net-pill" id="track-net-pill">LOADING</span>
             </div>
             <div class="panel-body track-body">
               <div class="track-stage">
@@ -314,7 +306,7 @@
           <section class="panel live-panel rtk-panel" id="rtk-panel">
             <div class="panel-head">
               <span class="dot amber"></span>RTK - MILLIMETER BASELINE, CLIENT-SIDE
-              <span class="net-pill" id="rtk-net-pill">NET 0</span>
+              <span class="net-pill" id="rtk-net-pill">LOADING</span>
             </div>
             <div class="panel-body rtk-body">
               <div class="rtk-stage">
@@ -369,7 +361,7 @@
             <section class="panel live-panel" id="coverage-panel">
               <div class="panel-head">
                 <span class="dot"></span>COVERAGE · SATELLITES IN VIEW
-                <span class="net-pill" id="coverage-net-pill">NET 0</span>
+                <span class="net-pill" id="coverage-net-pill">LOADING</span>
               </div>
               <div class="panel-body">
                 <div class="subhead">VISIBLE-SATELLITE COUNT ACROSS THE GLOBE · NOW</div>
@@ -389,7 +381,7 @@
             <section class="panel live-panel" id="conj-panel">
               <div class="panel-head">
                 <span class="dot amber"></span>CONJUNCTION · CLOSEST APPROACH
-                <span class="net-pill" id="conj-net-pill">NET 0</span>
+                <span class="net-pill" id="conj-net-pill">LOADING</span>
               </div>
               <div class="panel-body">
                 <div class="subhead">SCREEN ONE SATELLITE AGAINST THE WHOLE CONSTELLATION · ONE BATCHED CALL</div>
@@ -414,7 +406,7 @@
             <section class="panel live-panel" id="iod-panel">
               <div class="panel-head">
                 <span class="dot"></span>IOD · ORBIT FROM THREE POSITIONS
-                <span class="net-pill" id="iod-net-pill">NET 0</span>
+                <span class="net-pill" id="iod-net-pill">LOADING</span>
               </div>
               <div class="panel-body">
                 <div class="subhead">GIBBS RECOVERY · RECOVERED VS TRUE ORBIT</div>

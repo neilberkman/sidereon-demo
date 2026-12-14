@@ -112,6 +112,12 @@ a {
   transform: translateZ(0);
   will-change: transform;
   backface-visibility: hidden;
+  /* Hidden until the first constellation frame is seeded, then faded in once. */
+  opacity: 0;
+  transition: opacity 0.6s;
+}
+#globe-host.ready {
+  opacity: 1;
 }
 body.globe-hero #globe-host,
 body.globe-live #globe-host,
@@ -2244,54 +2250,6 @@ body.globe-focus .overlay-card {
 .footer.in {
   opacity: 1;
   transform: none;
-}
-
-/* ---- boot ---- */
-#boot {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  background: var(--ink);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: opacity 0.6s;
-}
-#boot.done {
-  opacity: 0;
-  pointer-events: none;
-}
-.boot-inner {
-  width: 460px;
-  max-width: 86vw;
-}
-.boot-title {
-  font-family: var(--cond);
-  font-weight: 600;
-  letter-spacing: 0.5em;
-  font-size: 36px;
-  color: #eafcff;
-  text-shadow: 0 0 30px rgba(53, 224, 216, 0.4);
-}
-.boot-sub {
-  color: var(--cyan);
-  font-size: 10px;
-  letter-spacing: 0.24em;
-  margin: 8px 0 18px;
-}
-#boot-log {
-  margin: 0;
-  font-family: var(--mono);
-  font-size: 11px;
-  line-height: 1.7;
-  color: var(--muted);
-  min-height: 160px;
-}
-#boot-log .ok {
-  color: var(--cyan);
-}
-#boot-log .em {
-  color: var(--text);
 }
 
 /* error toast */

@@ -21,7 +21,7 @@ try {
   await page.goto(base, { waitUntil: "load" });
   await page.waitForFunction(() => window.__SIDEREON_READY === true, undefined, { timeout: 30000 });
   page.on("request", (request) => requests.push(request.url()));
-  await page.waitForFunction(() => getComputedStyle(document.getElementById("boot")).opacity === "0");
+  await page.waitForFunction(() => document.getElementById("globe-host").classList.contains("ready"));
 
   const panel = page.locator("#attitude-panel");
   const select = page.locator("#attitude-satellite");
@@ -66,10 +66,15 @@ try {
   await page.keyboard.press("Escape");
   await overlay.waitFor({ state: "hidden" });
   assert.equal(await panel.locator("#attitude-satellite").inputValue(), "G11");
-  assert.equal(await page.locator("#net-pill").innerText(), "NET 0");
-  assert.deepEqual(requests, []);
+  assert.equal(await page.locator("#net-pill").innerText(), "COMPUTED IN THIS TAB");
+  // Panels near the attitude panel may load their own data files as they come
+  // into view, and text first drawn there may load a web font; anything else,
+  // or a repeated data file, is unexpected.
+  const pageAsset = (url) => /^\/data\/|\.woff2?$/.test(new URL(url).pathname);
+  assert.deepEqual(requests.filter((url) => !pageAsset(url)), []);
+  assert.deepEqual(await page.evaluate(() => window.__sidereonNet.unexpected()), []);
   assert.deepEqual(errors, []);
-  console.log("GPS attitude verified for G09 and G11. NET 0.");
+  console.log("GPS attitude verified for G09 and G11, computed in this tab.");
 } finally {
   await browser.close();
 }

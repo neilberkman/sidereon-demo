@@ -34,7 +34,10 @@ Primary repo: https://github.com/neilberkman/sidereon
 
 ## The live section
 
-After the initial asset load there are zero server calls. The SPP panel solves from ABMF pseudoranges and broadcast navigation records.
+Each exhibit fetches its data files once, some when its panel first comes into
+view; every solve and re-solve after that runs in the tab, and any other request
+is flagged on the panels' pills. The SPP panel solves from ABMF pseudoranges and
+broadcast navigation records.
 The correction selector enables broadcast Klobuchar ionosphere and Saastamoinen
 troposphere corrections. The constellation uses CelesTrak element sets, and its
 ground tracks follow the TEME → GCRS → ITRS frame pipeline. The IONEX panel shows
@@ -79,8 +82,9 @@ npm run preview
 ```
 
 `scripts/shoot.mjs` drives Playwright to capture the section screenshots under
-`screenshots/` and to assert zero console errors and that the net pill stays
-"NET 0".
+`screenshots/` and to assert zero console errors. `scripts/verify-solve.mjs`
+loads every exhibit, takes the page offline and re-solves, and requires the
+pill to read "COMPUTED IN THIS TAB" with no unexpected request.
 
 Data attribution: CelesTrak, IGS / CODE, AIUB, IERS, Natural Earth.
 MIT licensed.

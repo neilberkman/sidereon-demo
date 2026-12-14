@@ -60,6 +60,7 @@ import {
   type CapId,
 } from "./snippets";
 import { passTimingLabel } from "./pass-labels";
+import { FetchLedger, pillText } from "./net-ledger";
 import { VALID_CARDS, validationCardHtml } from "./validation-cards";
 import {
   UNKNOWN_MANIFEST,
@@ -108,7 +109,6 @@ import {
 } from "./rtk-panel";
 
 const $ = (id: string) => document.getElementById(id)!;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function onIdle(fn: () => void, timeout = 1500): void {
   if ("requestIdleCallback" in window) {
     (window as unknown as { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number })
@@ -118,27 +118,44 @@ function onIdle(fn: () => void, timeout = 1500): void {
   }
 }
 
-// ---- network-call accounting -----------------------------------------------
-// Wrap fetch so we can assert, on screen, that nothing talks to a server once
-// the page has loaded: every solve afterwards must keep this at zero.
-let netTotal = 0;
-let netBaseline = 0;
-let bootDone = false;
-const postBootFetches: string[] = [];
+// ---- network accounting ----------------------------------------------------
+// Each exhibit fetches its own data files once, some only when its panel first
+// comes into view; any other request is unexpected and shown on the pills.
+// Solves and re-solves never fetch.
+const fetchLedger = new FetchLedger();
+const unexpectedFetches = fetchLedger.unexpected;
 const realFetch = window.fetch.bind(window);
 window.fetch = ((...args: Parameters<typeof fetch>) => {
-  netTotal++;
-  if (bootDone) {
-    const target = args[0];
-    postBootFetches.push(
-      typeof target === "string" ? target : target instanceof URL ? target.href : target.url,
-    );
-    console.warn("[sidereon] post-load fetch:", postBootFetches[postBootFetches.length - 1]);
+  const target = args[0];
+  const url = typeof target === "string" ? target : target instanceof URL ? target.href : target.url;
+  if (!fetchLedger.record(url, window.location.href)) {
+    console.warn("[sidereon] unexpected fetch:", url);
     updateNetPill();
   }
   return realFetch(...args);
 }) as typeof fetch;
-const netCallsSinceLoad = () => netTotal - netBaseline;
+(window as unknown as { __sidereonNet?: unknown }).__sidereonNet = {
+  assets: () => fetchLedger.assets(),
+  unexpected: () => unexpectedFetches.slice(),
+};
+
+// Which exhibits have their inputs, and which could not load them. A pill says
+// "COMPUTED IN THIS TAB" once its exhibit is ready and nothing unexpected was
+// fetched.
+type Exhibit = "constellation" | "solve" | "track" | "rtk" | "tec";
+const exhibitState = new Map<Exhibit, "ready" | "failed">();
+function markExhibit(exhibit: Exhibit, state: "ready" | "failed"): void {
+  exhibitState.set(exhibit, state);
+  updateNetPill();
+}
+function netNote(): string {
+  return unexpectedFetches.length
+    ? `COMPUTED IN THIS TAB · ${unexpectedFetches.length} UNEXPECTED NETWORK REQUEST${unexpectedFetches.length === 1 ? "" : "S"}`
+    : "COMPUTED IN THIS TAB";
+}
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
 
 // The SGP4 work runs in Web Workers so it never blocks paint. Animation gets a
 // dedicated worker; live observer/lab work, click bursts, and pass scans each have
@@ -335,149 +352,261 @@ function showError(context: string, err: unknown): void {
   console.error(`[sidereon] ${context}`, err);
 }
 
-// ---- boot ------------------------------------------------------------------
+// ---- startup ---------------------------------------------------------------
+// The page's own HTML (headline, install line, language examples, capabilities,
+// validation) is usable at once; there is no blocking overlay. Each exhibit
+// loads its own inputs and reports its own status, and a failure is shown only
+// in the panels that need the missing piece. Nothing waits on a timer.
 async function boot() {
   // Single-sourced from the actual installed @neilberkman/sidereon version.
   $("ver-badge").textContent = `v${__SIDEREON_VERSION__}`;
-  const log = $("boot-log");
-  const line = (html: string) => {
-    log.innerHTML += html + "\n";
-  };
-  line('<span class="ok">›</span> initializing webassembly runtime');
-  await sleep(110);
-
-  const t0 = performance.now();
-  await initEngine();
-  const initMs = (performance.now() - t0).toFixed(1);
+  try {
+    await initEngine();
+  } catch (e) {
+    engineUnavailable(e);
+    return;
+  }
   $("wasm-badge").textContent = "WASM · HOT";
   $("wasm-badge").classList.add("hot");
-  line(`  engine online · sidereon core · <span class="em">${initMs} ms</span>`);
-  await sleep(80);
 
-  await loadTleRefreshManifest();
-  line(`<span class="ok">›</span> fetching real element sets · source ${tleManifest.source}`);
-  const loadedAtMs = Date.now();
-  const tleAges: TleGroupAge[] = [];
-  for (const entry of CELESTRAK_GROUPS) {
-    const src = await loadTleSource(entry);
-    tleSources.push({ text: src.text, constellation: src.constellation });
-    const parsed = parseTleFile(src.text, src.constellation);
-    sats = sats.concat(parsed);
-    const age = summarizeTleGroup(src.file, CONSTELLATION_LABEL[src.constellation], src.text, parsed.length, loadedAtMs);
-    tleAges.push(age);
-    const fetched = tleManifest.fetched[src.file];
-    const note =
-      (age.oldest && age.newest
-        ? `epochs ${utcMinute(age.oldest)} → ${utcMinute(age.newest)}`
-        : "no readable epoch") + ` · retrieved ${fetched ? utcMinute(fetched) : "unknown"}`;
-    line(
-      `  ${src.constellation.padEnd(3)} · <span class="em">${parsed.length}</span> satellites · ${note}`,
-    );
-    await sleep(55);
-  }
-  line(`  total tracked · <span class="ok">${sats.length}</span> objects`);
-  // Hand the same raw element-set text to the workers so each parses its own Sat
-  // array (wasm Tle handles can't be shared) and warms its wasm engine. The
-  // animation and live/lab workers are awaited for boot; click/pass workers warm
-  // in parallel.
-  const animationReady = animationApi.init(tleSources);
-  const sceneReady = observeApi.init(tleSources);
-  void ensureClickWorkerReady().catch((e) => console.warn("[sidereon] click worker warmup failed", e));
-  void ensurePassWorkerReady().catch((e) => console.warn("[sidereon] pass worker warmup failed", e));
-  const [animationSats, sceneSats] = await Promise.all([animationReady, sceneReady]);
-  line(`  animation worker online · <span class="em">${animationSats}</span> satellites off-thread`);
-  line(`  live worker online · <span class="em">${sceneSats}</span> satellites off-thread`);
-  await sleep(70);
-
-  line('<span class="ok">›</span> propagating constellation @ current UTC');
-  globe = new Globe($("globe-host"));
-  const land = await (await okFetch("/data/land110.json")).json();
-  globe.addCoastlines(land);
-  // Countries + states for offline reverse-geocode of clicked observers (non-blocking).
-  okFetch("/data/countries110.json").then((r) => r.json()).then((c) => (countries = c)).catch(() => {});
-  okFetch("/data/states50.json").then((r) => r.json()).then((s) => (states = s)).catch(() => {});
-  const now = new Date();
-  globe.setTime(now);
-  globe.setSats(sats, nowMicros(now), false);
-  // Seed the first constellation frame (dots + trails) from the worker so the
-  // globe is populated before the loop starts — no SGP4 runs on the main thread.
-  await animateConstellation(now, true);
-  $("sat-count").textContent = String(sats.length);
-  $("hero-foot-sats").textContent = `${sats.length} satellites tracked live`;
-  skyPanel = new Skyplot($("skyplot") as HTMLCanvasElement, maskDeg);
-  updateSkyLoopState();
-  buildLegend();
-  updateTleFreshnessFoot(tleAges);
-  buildLabControls(); // populate the conjunction + IOD satellite pickers
-  await sleep(90);
-
-  line('<span class="ok">›</span> staging IGS station ABMF RINEX obs + broadcast nav · hashing inputs');
-  sppData = await loadSppData();
-  await observeApi.initAttitude(sppData.navBytes);
-  showAttitudeSamples = setupAttitudePanel((satellite) => observeApi.attitudeDay(satellite));
-  line(
-    `  OBS · <span class="em">${sppData.provenance.obsBytes.toLocaleString()}</span> B · sha256 <span class="em">${sppData.provenance.obsSha256.slice(0, 12)}</span>` +
-      ` · NAV · <span class="em">${sppData.provenance.navBytes.toLocaleString()}</span> B · sha256 <span class="em">${sppData.provenance.navSha256.slice(0, 12)}</span>`,
+  // The attitude panel computes when it first scrolls into view, in the scene
+  // worker, from the ABMF broadcast navigation file the solve also reads.
+  const sppLoad = loadSppData();
+  const attitudeReady = sppLoad.then(
+    (data) => observeApi.initAttitude(data.navBytes),
+    (e) => {
+      throw new Error(`ABMF broadcast navigation unavailable: ${errorText(e)}`);
+    },
   );
-  line(`  ${sppData.provenance.obsCount} pseudoranges armed · ${sppData.provenance.constellations}`);
-  await sleep(90);
+  attitudeReady.catch(() => {}); // reported by the panel when it asks
+  showAttitudeSamples = setupAttitudePanel(async (satellite) => {
+    await attitudeReady;
+    return observeApi.attitudeDay(satellite);
+  });
 
-  line('<span class="ok">›</span> staging GSDC Pixel4 phone track + SPAN truth · static JSON');
-  await loadTrackCleanupData();
-  line(
-    `  GSDC 2020-05-14-US-MTV-1 · <span class="em">${trackData?.samples.length ?? 0}</span> epochs · ` +
-      `<span class="em">${trackAssetBytes.toLocaleString()}</span> B · CC BY 4.0`,
-  );
-  await sleep(70);
-
-  line('<span class="ok">›</span> staging WTZR/WTZZ RTK RINEX + SP3 trims · static assets');
-  rtkAssets = await loadRtkAssets();
-  line(
-    `  RTK · <span class="em">${rtkAssets.provenance.totalBytes.toLocaleString()}</span> B · ` +
-      `40 obs epochs · SP3 sha256 <span class="em">${rtkAssets.provenance.sp3Sha256.slice(0, 12)}</span>`,
-  );
-  renderRtkPanel();
-  await sleep(70);
-
-  try {
-    tecField = await loadTecField();
-    drawTecMap(tecField, $("tec-map") as HTMLCanvasElement, $("tec-scale"));
-    $("tec-stats").textContent = "Global VTEC map ready";
-  } catch (error) {
-    showError("IONEX load failed", error);
-    $("tec-stats").textContent = "IONEX data unavailable";
-    ($("tec-toggle") as HTMLInputElement).disabled = true;
-  }
-  await sleep(35);
-  line('<span class="ok">›</span> instrument ready · the engine is live in this tab');
-
-  // From here on, no network traffic should occur. Snapshot the baseline so the
-  // live section can show "network calls after load: 0".
-  netBaseline = netTotal;
-  bootDone = true;
-
-  startLoop();
-  runSolve(); // auto-run the first fix (also fills the hero readout)
-  setObserver(37.7749, -122.4194); // a default observer so the skyplot is alive
-
-  // The hero is at the top on load: pull the globe into the right stage now, so
-  // the split reads correctly before the user touches anything.
-  setHeroGlobe(true);
-
-  // Lab panels can prefill now that the constellation + engine are ready; the
-  // observers stay lazy, firing only when each panel scrolls into view.
-  setupLabPrefill();
-  if (new URLSearchParams(window.location.search).has("perf")) {
-    (window as unknown as { __sidereonPerf?: { setObserver: (lat: number, lon: number) => void } })
-      .__sidereonPerf = { setObserver: (lat, lon) => setObserver(lat, lon, true) };
-  }
-
-  await sleep(380);
-  $("boot").classList.add("done");
-  onIdle(() => globe.buildOrbitRings(nowMicros(new Date())), 1800);
+  setupLazyExhibits();
+  await Promise.allSettled([startSolve(sppLoad), startConstellation()]);
 }
 
-function buildLegend() {
+// The WebAssembly engine did not start: every computed panel says so, and the
+// static sections (examples, capabilities, validation) stay as they are.
+function engineUnavailable(err: unknown): void {
+  const msg = `WebAssembly engine unavailable: ${errorText(err)}`;
+  showError("engine failed to start", err);
+  $("wasm-badge").textContent = "WASM · UNAVAILABLE";
+  solveUnavailable(msg);
+  constellationUnavailable(msg);
+  trackUnavailable(msg);
+  rtkUnavailable(msg);
+  tecUnavailable(msg);
+  const status = document.getElementById("attitude-status");
+  if (status) status.textContent = msg;
+}
+
+async function startSolve(load: Promise<SppData>): Promise<void> {
+  try {
+    sppData = await load;
+    runSolve();
+    markExhibit("solve", "ready");
+  } catch (e) {
+    showError("ABMF recording unavailable", e);
+    solveUnavailable(`ABMF recording unavailable: ${errorText(e)}`);
+  }
+}
+
+function solveUnavailable(msg: string): void {
+  markExhibit("solve", "failed");
+  const text = document.createElement("span");
+  text.className = "err";
+  text.textContent = msg;
+  $("solve-headline").replaceChildren(text);
+  const hero = document.getElementById("hero-readout");
+  if (hero) {
+    const line = document.createElement("div");
+    line.className = "hr-pos";
+    line.textContent = msg;
+    hero.replaceChildren(hero.querySelector(".hr-label") ?? "", line);
+  }
+  document.querySelectorAll<HTMLButtonElement>("#solve-corr .seg-btn").forEach((b) => (b.disabled = true));
+}
+
+// Element sets, workers and the globe. The four groups are fetched together and
+// processed in a fixed order; a group that fails to load is reported and the
+// others are still shown.
+async function startConstellation(): Promise<void> {
+  try {
+    const manifest = loadTleRefreshManifest();
+    const groups = await Promise.allSettled(CELESTRAK_GROUPS.map((entry) => loadTleSource(entry)));
+    await manifest;
+    const loadedAtMs = Date.now();
+    const tleAges: TleGroupAge[] = [];
+    const missing: string[] = [];
+    groups.forEach((group, i) => {
+      const entry = CELESTRAK_GROUPS[i];
+      if (group.status === "rejected") {
+        missing.push(CONSTELLATION_LABEL[entry.constellation]);
+        console.warn(`[sidereon] ${entry.file} element sets unavailable`, group.reason);
+        return;
+      }
+      const src = group.value;
+      tleSources.push({ text: src.text, constellation: src.constellation });
+      const parsed = parseTleFile(src.text, src.constellation);
+      sats = sats.concat(parsed);
+      tleAges.push(
+        summarizeTleGroup(src.file, CONSTELLATION_LABEL[src.constellation], src.text, parsed.length, loadedAtMs),
+      );
+    });
+    if (!sats.length) throw new Error("no element-set file loaded");
+
+    // Hand the same raw element-set text to the workers so each parses its own
+    // Sat array (wasm Tle handles can't be shared) and warms its wasm engine.
+    // The animation and live/lab workers are awaited; click/pass workers warm in
+    // parallel.
+    const animationReady = animationApi.init(tleSources);
+    const sceneReady = observeApi.init(tleSources);
+    void ensureClickWorkerReady().catch((e) => console.warn("[sidereon] click worker warmup failed", e));
+    void ensurePassWorkerReady().catch((e) => console.warn("[sidereon] pass worker warmup failed", e));
+
+    globe = new Globe($("globe-host"));
+    // Coastlines and the reverse-geocode outlines arrive when they arrive; the
+    // globe does not wait for them.
+    okFetch("/data/land110.json")
+      .then((r) => r.json())
+      .then((land) => globe.addCoastlines(land))
+      .catch((e) => console.warn("[sidereon] coastlines unavailable", e));
+    okFetch("/data/countries110.json").then((r) => r.json()).then((c) => (countries = c)).catch(() => {});
+    okFetch("/data/states50.json").then((r) => r.json()).then((s) => (states = s)).catch(() => {});
+
+    await Promise.all([animationReady, sceneReady]);
+    const now = new Date();
+    globe.setTime(now);
+    globe.setSats(sats, nowMicros(now), false);
+    // Seed the first constellation frame (dots + trails) from the worker, then
+    // show the globe — no SGP4 runs on the main thread.
+    await animateConstellation(now, true);
+    $("globe-host").classList.add("ready");
+    if (($("tec-toggle") as HTMLInputElement).checked) toggleTec(true);
+
+    $("sat-count").textContent = String(sats.length);
+    $("hero-foot-sats").textContent = `${sats.length} satellites tracked live`;
+    skyPanel = new Skyplot($("skyplot") as HTMLCanvasElement, maskDeg);
+    updateSkyLoopState();
+    buildLegend(missing);
+    updateTleFreshnessFoot(tleAges);
+    buildLabControls(); // populate the conjunction + IOD satellite pickers
+
+    startLoop();
+    setObserver(37.7749, -122.4194); // a default observer so the skyplot is alive
+    globe.onPick = (lat, lon) => setObserver(lat, lon, true);
+    // The hero is at the top on load: pull the globe into the right stage now, so
+    // the split reads correctly before the user touches anything.
+    setHeroGlobe(true);
+    // Lab panels prefill when each first scrolls into view.
+    setupLabPrefill();
+    if (new URLSearchParams(window.location.search).has("perf")) {
+      (window as unknown as { __sidereonPerf?: { setObserver: (lat: number, lon: number) => void } })
+        .__sidereonPerf = { setObserver: (lat, lon) => setObserver(lat, lon, true) };
+    }
+    markExhibit("constellation", "ready");
+    onIdle(() => globe.buildOrbitRings(nowMicros(new Date())), 1800);
+  } catch (e) {
+    showError("constellation unavailable", e);
+    constellationUnavailable(`element sets unavailable: ${errorText(e)}`);
+  }
+}
+
+function constellationUnavailable(msg: string): void {
+  markExhibit("constellation", "failed");
+  const muted = (text: string) => {
+    const d = document.createElement("div");
+    d.className = "muted";
+    d.textContent = text;
+    return d;
+  };
+  $("legend-body").replaceChildren(muted(msg));
+  $("legend-foot").textContent = "TLE · NOT LOADED";
+  $("hero-foot-sats").textContent = "constellation unavailable";
+  for (const id of ["obs-coords", "live-obs-coords"]) $(id).textContent = `observer unavailable: ${msg}`;
+  $("pass-list").replaceChildren(muted("passes need the element sets"));
+  $("coverage-stats").textContent = `coverage unavailable: ${msg}`;
+  $("conj-out").replaceChildren(muted(`screen unavailable: ${msg}`));
+  $("iod-out").replaceChildren(muted(`orbit recovery unavailable: ${msg}`));
+  for (const id of ["coverage-mask", "conj-a", "conj-window", "iod-sat", "iod-step"]) {
+    ($(id) as HTMLInputElement | HTMLSelectElement).disabled = true;
+  }
+}
+
+// Panels whose data files are loaded the first time the panel comes within
+// 300 px of the viewport, once, as the attitude panel does.
+function loadOnFirstView(id: string, load: () => Promise<void>): void {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const io = new IntersectionObserver(
+    (entries, obs) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      obs.disconnect();
+      void load();
+    },
+    { rootMargin: "300px 0px" },
+  );
+  io.observe(el);
+}
+
+function setupLazyExhibits(): void {
+  loadOnFirstView("track-cleanup-panel", async () => {
+    try {
+      await loadTrackCleanupData();
+      markExhibit("track", "ready");
+      renderTrackPanel();
+      startTrackLoop();
+    } catch (e) {
+      showError("phone track unavailable", e);
+      trackUnavailable(`track unavailable: ${errorText(e)}`);
+    }
+  });
+  loadOnFirstView("rtk-panel", async () => {
+    try {
+      rtkAssets = await loadRtkAssets();
+      markExhibit("rtk", "ready");
+      renderRtkPanel();
+    } catch (e) {
+      showError("RTK assets unavailable", e);
+      rtkUnavailable(`RTK inputs unavailable: ${errorText(e)}`);
+    }
+  });
+  loadOnFirstView("tec-panel", async () => {
+    try {
+      tecField = await loadTecField();
+      drawTecMap(tecField, $("tec-map") as HTMLCanvasElement, $("tec-scale"));
+      $("tec-stats").textContent = "Global VTEC map ready";
+      ($("tec-toggle") as HTMLInputElement).disabled = false;
+      markExhibit("tec", "ready");
+    } catch (e) {
+      showError("IONEX load failed", e);
+      tecUnavailable(`IONEX data unavailable: ${errorText(e)}`);
+    }
+  });
+}
+
+function trackUnavailable(msg: string): void {
+  markExhibit("track", "failed");
+  $("track-progress").textContent = msg;
+  for (const id of ["track-play", "track-restart"]) ($(id) as HTMLButtonElement).disabled = true;
+}
+
+function rtkUnavailable(msg: string): void {
+  markExhibit("rtk", "failed");
+  ($("rtk-run") as HTMLButtonElement).disabled = true;
+  $("rtk-baseline").textContent = msg;
+}
+
+function tecUnavailable(msg: string): void {
+  markExhibit("tec", "failed");
+  $("tec-stats").textContent = msg;
+  ($("tec-toggle") as HTMLInputElement).disabled = true;
+}
+
+function buildLegend(missing: string[] = []) {
   const body = $("legend-body");
   const counts: Record<string, number> = {};
   for (const s of sats) counts[s.constellation] = (counts[s.constellation] || 0) + 1;
@@ -486,7 +615,7 @@ function buildLegend() {
       (c) => `<div class="legend-row">
         <span class="sw" style="background:${CONSTELLATION[c].css};box-shadow:0 0 8px ${CONSTELLATION[c].css}"></span>
         <span class="nm">${CONSTELLATION[c].full}</span>
-        <span class="ct">${counts[c] || 0}</span></div>`,
+        <span class="ct">${missing.includes(CONSTELLATION_LABEL[c]) ? "not loaded" : counts[c] || 0}</span></div>`,
     )
     .join("");
 }
@@ -898,7 +1027,7 @@ function renderSolve(dual: DualSolve) {
 
   $("solve-headline").innerHTML =
     `<span class="big">${c.usedSats.length} SATELLITES <span class="arrow">→</span> ${fmtLen(c.distanceFromHeaderM)} 3D FROM RINEX HEADER POSITION</span>` +
-    `<span class="sub">${cfg} · SOLVE ${computeLabel(c)}, MEASURED WHEN FIRST SOLVED · SERVER COMPUTE 0 · NETWORK CALLS AFTER LOAD ${netCallsSinceLoad()}</span>`;
+    `<span class="sub">${cfg} · SOLVE ${computeLabel(c)}, MEASURED WHEN FIRST SOLVED · ${netNote()}</span>`;
 
   const hemiLat = g.latDeg >= 0 ? "N" : "S";
   const hemiLon = g.lonDeg >= 0 ? "E" : "W";
@@ -1097,22 +1226,28 @@ function updateSolveScatterKeys(points: SolveScatterPoint[]): void {
   }
 }
 
+// Each pill follows its exhibit: LOADING until its inputs arrive, then
+// COMPUTED IN THIS TAB, or the count of unexpected requests if any were made.
+const PILL_EXHIBIT: Record<string, Exhibit> = {
+  "hero-net-pill": "solve",
+  "net-pill": "solve",
+  "live-net-pill": "constellation",
+  "coverage-net-pill": "constellation",
+  "conj-net-pill": "constellation",
+  "iod-net-pill": "constellation",
+  "track-net-pill": "track",
+  "rtk-net-pill": "rtk",
+};
 function updateNetPill() {
-  const n = netCallsSinceLoad();
-  for (const id of [
-    "net-pill",
-    "hero-net-pill",
-    "live-net-pill",
-    "coverage-net-pill",
-    "conj-net-pill",
-    "iod-net-pill",
-    "track-net-pill",
-    "rtk-net-pill",
-  ]) {
+  const n = unexpectedFetches.length;
+  for (const [id, exhibit] of Object.entries(PILL_EXHIBIT)) {
     const pill = document.getElementById(id);
     if (!pill) continue;
-    pill.textContent = `NET ${n}`;
-    pill.classList.toggle("warn", n !== 0);
+    const state = exhibitState.get(exhibit);
+    const text = pillText(state, n);
+    if (pill.textContent !== text) pill.textContent = text;
+    pill.title = n ? `Unexpected requests: ${unexpectedFetches.join(", ")}` : "Data files are fetched once; every computation runs in this tab";
+    pill.classList.toggle("warn", n !== 0 || state === "failed");
   }
 }
 
@@ -1198,7 +1333,6 @@ interface TrackDataset {
 }
 
 let trackData: TrackDataset | null = null;
-let trackAssetBytes = 0;
 let trackState: TrackReplayState = createTrackReplayState(0);
 let trackFilter: TrackFilter | null = null;
 let trackHistory: TrackRtsHistoryBuilder | null = null;
@@ -1221,7 +1355,6 @@ let rtkPlotStart = 0;
 // and SPAN_Pixel4_10Hz.nmea. Dataset license: CC BY 4.0.
 async function loadTrackCleanupData(): Promise<void> {
   const buf = await (await okFetch("/data/track-cleanup-gsdc-mtv.json")).arrayBuffer();
-  trackAssetBytes = buf.byteLength;
   const text = new TextDecoder().decode(buf);
   const data = JSON.parse(text) as TrackDataset;
   if (data.schema !== 1 || !Array.isArray(data.samples) || data.samples.length < 2) {
@@ -1788,7 +1921,7 @@ async function runRtkPanel(): Promise<void> {
 
 // ---- IONEX TEC -------------------------------------------------------------
 function toggleTec(on: boolean) {
-  if (!tecField) return;
+  if (!tecField || !globe) return; // applied once both exist
   globe.setTec(tecField, on);
   const ep = new Date((tecField.epochJ2000S + 946728000) * 1000);
   $("tec-stats").innerHTML = `<span>${tecField.min.toFixed(1)}–${tecField.max.toFixed(1)} TECU</span><span>${ep.toISOString().slice(0, 16).replace("T", " ")}Z</span>`;
@@ -1861,6 +1994,7 @@ function refreshSlant() {
 // Refresh the globe's sub-solar marker + terminator ring from the engine's
 // analytic Sun ephemeris at `now`, and update the panel's lat/lon readout.
 function updateTerminator(now: Date): void {
+  if (!globe) return; // applied once the globe exists
   const ss = subSolarLL(now);
   globe.setSubSolar(ss.lat, ss.lon, true);
   const ns = ss.lat >= 0 ? "N" : "S";
@@ -2409,7 +2543,7 @@ function refreshSolveOverlay() {
   body.innerHTML = `
     <div class="hero-headline solve-headline">
       <span class="big">${c.usedSats.length} SATELLITES <span class="arrow">→</span> ${fmtLen(c.distanceFromHeaderM)} 3D FROM RINEX HEADER POSITION</span>
-      <span class="sub">${cfg} · SOLVE ${computeLabel(c)}, MEASURED WHEN FIRST SOLVED · SERVER COMPUTE 0 · NETWORK CALLS AFTER LOAD ${netCallsSinceLoad()}</span>
+      <span class="sub">${cfg} · SOLVE ${computeLabel(c)}, MEASURED WHEN FIRST SOLVED · ${netNote()}</span>
     </div>
     <div class="trace">
       <span class="tr-node">RINEX OBS + BROADCAST NAV</span><span class="tr-arrow">→</span><span class="tr-node engine">solveBroadcast() · Rust→WASM</span><span class="tr-arrow">→</span><span class="tr-node">ECEF → LLH</span>
@@ -2442,7 +2576,7 @@ function refreshSolveOverlay() {
         <table class="ov-table"><thead><tr><th>SAT</th><th>RAW</th><th>ACTIVE</th></tr></thead><tbody>${resid}</tbody></table>
       </div>
     </div>
-    <div class="ov-prov">inputs: real IGS station ${p.station} (Guadeloupe) RINEX obs (${p.obsFile}) + broadcast nav (${p.navFile}) · reception epoch ${p.epochFile}${p.epochUtc ? ` (${p.epochUtc})` : ""}, GPS week ${sppData.reception.gpsWeek} second ${sppData.reception.gpsSecondOfWeekS} · elevations from broadcast states at reception${unresolvedNote()} · station ${p.stationLatDeg.toFixed(3)}°, ${p.stationLonDeg.toFixed(3)}° · ${p.constellations} · ${c.usedSats.length}/${p.obsCount} satellites used (active)</div>
+    <div class="ov-prov">inputs: real IGS station ${p.station} (Guadeloupe) RINEX obs (${p.obsFile}, ${p.obsBytes.toLocaleString()} B, sha256 ${p.obsSha256.slice(0, 12)}) + broadcast nav (${p.navFile}, ${p.navBytes.toLocaleString()} B, sha256 ${p.navSha256.slice(0, 12)}) · reception epoch ${p.epochFile}${p.epochUtc ? ` (${p.epochUtc})` : ""}, GPS week ${sppData.reception.gpsWeek} second ${sppData.reception.gpsSecondOfWeekS} · elevations from broadcast states at reception${unresolvedNote()} · station ${p.stationLatDeg.toFixed(3)}°, ${p.stationLonDeg.toFixed(3)}° · ${p.constellations} · ${c.usedSats.length}/${p.obsCount} satellites used (active)</div>
   `;
   const scatter = document.getElementById("ov-solve-scatter") as HTMLCanvasElement | null;
   if (scatter && solveScatterPoints.length) drawSolveScatterCanvas(scatter, solveScatterPoints);
@@ -2859,7 +2993,7 @@ function setupObservers() {
 // IntersectionObserver per panel means nothing computes on page load, matching
 // the existing scroll-gated perf posture. Each observer disconnects after the
 // first prefill (once-guard); later input changes recompute via the debounced
-// handlers in wire(). Set up at the end of boot() so `sats` + the worker engine
+// handlers in wire(). Set up once the constellation is loaded so `sats` + the worker engine
 // are ready and the observer's initial callback can prefill an already-in-view
 // panel. The panels' own busy guards (coverageBusy/conjBusy) stop a prefill and
 // a control-change recompute from double-firing.
@@ -3038,12 +3172,9 @@ function wire() {
 window.addEventListener("DOMContentLoaded", () => {
   wire();
   boot()
-    .then(() => {
-      globe.onPick = (lat, lon) => setObserver(lat, lon, true);
-      (window as any).__SIDEREON_READY = true;
-    })
-    .catch((e) => {
-      showError("boot failed", e);
-      $("boot").classList.add("done");
+    .catch((e) => showError("startup failed", e))
+    .finally(() => {
+      // The solve and the constellation have each settled (ready or failed).
+      (window as unknown as { __SIDEREON_READY?: boolean }).__SIDEREON_READY = true;
     });
 });

@@ -35,7 +35,7 @@ try {
   assert.ok(Number.isFinite(fixedErrorM), `invalid fixed error: ${fixedErrorM}`);
   assert.ok(fixedErrorM < 0.006, `fixed error ${fixedErrorM} m is not below 6 mm`);
   assert.match(ratioText, /\bWL 8$/);
-  assert.equal(net, "NET 0");
+  assert.equal(net, "COMPUTED IN THIS TAB");
   assert.deepEqual(browserErrors, []);
 
   await page.locator("#rtk-panel").screenshot({ path: `${OUT}/rtk-fixed.png` });
