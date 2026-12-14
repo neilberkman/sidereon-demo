@@ -65,6 +65,7 @@ import { FetchLedger, awaitingText, pillText } from "./net-ledger";
 import { VALID_CARDS, validationCardHtml } from "./validation-cards";
 import {
   UNKNOWN_MANIFEST,
+  elementSetSources,
   parseRefreshManifest,
   summarizeFreshness,
   summarizeTleGroup,
@@ -283,7 +284,10 @@ async function loadTleRefreshManifest(): Promise<void> {
   } catch {
     tleManifest = UNKNOWN_MANIFEST;
   }
-  if (exhibitState.get("constellation") === "ready") updateTleFreshnessFoot();
+  if (exhibitState.get("constellation") === "ready") {
+    updateTleFreshnessFoot();
+    refreshGlobeOverlay();
+  }
 }
 
 async function fetchBundledTle(file: string): Promise<string> {
@@ -2672,7 +2676,7 @@ function renderGlobeOverlay() {
         <div class="ov-sub" id="ov-globe-status"></div>
         <div id="ov-globe-legend"></div>
         <div id="ov-globe-controls"></div>
-        <div class="ov-prov" id="ov-globe-provenance" hidden>Real CelesTrak element sets propagated by the engine's SGP4. Orbits are drawn in the inertial TEME scene; ground tracks pass through the validated TEME → GCRS → ITRS frame pipeline. Drag to orbit, zoom with the + and − controls, click to set an observer.</div>
+        <div class="ov-prov" id="ov-globe-provenance" hidden><span id="ov-globe-sources"></span> Orbits are drawn in the inertial TEME scene; ground tracks pass through the validated TEME → GCRS → ITRS frame pipeline. Drag to orbit, zoom with the + and − controls, click to set an observer.</div>
       </div>
     </div>`;
   // Bring the live day/night terminator toggle into the focused globe view so
@@ -2689,6 +2693,10 @@ function refreshGlobeOverlay(): void {
     : exhibitAwaiting("constellation", "Loading element sets…");
   $("ov-globe-legend").innerHTML = ready ? $("legend-body").innerHTML : "";
   $("ov-globe-provenance").hidden = !ready;
+  // Name the provider of each group's file as the manifest records it.
+  $("ov-globe-sources").textContent = tleManifest
+    ? `Real element sets from ${elementSetSources(tleManifest, tleAges)}, propagated by the engine's SGP4.`
+    : "Real element sets propagated by the engine's SGP4; their source is still loading.";
 }
 
 function renderTecOverlay() {

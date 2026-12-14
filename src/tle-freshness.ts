@@ -6,10 +6,15 @@
 export const STALE_DAYS = 3;
 const DAY_MS = 86400000;
 
+export interface FileRetrieval {
+  source: string; // "celestrak", "space-track", ... or "unknown"
+  retrieved: Date | null; // when that provider's copy was fetched
+}
+
 export interface RefreshManifest {
   refreshedAt: Date | null; // when the refresh job last wrote the files
   source: string; // "celestrak", "space-track.org (18 SDS)", ... or "unknown"
-  fetched: Record<string, Date>; // per group, when that group was retrieved
+  files: Record<string, FileRetrieval>; // per group, the file now served
 }
 
 export interface TleGroupAge {
@@ -40,23 +45,57 @@ export function describeSources(sources: Record<string, string> | undefined): st
     : "celestrak + space-track.org (18 SDS)";
 }
 
+// "CelesTrak", "space-track.org (18 SDS)", or the recorded name.
+export function sourceName(source: string): string {
+  if (source === "celestrak") return "CelesTrak";
+  if (source === "space-track") return "space-track.org (18 SDS)";
+  return source;
+}
+
 // The refresh job's manifest, read defensively: anything missing stays unknown
-// instead of being filled with a default.
+// instead of being filled with a default. Each group's file is described by
+// its `files` record (source and retrieval time of the copy served). A
+// manifest written before those records existed has only `sources`, from the
+// last run in which every group was current, and `fetched`, the last CelesTrak
+// fetch; the time is used only for a group whose source reads CelesTrak.
 export function parseRefreshManifest(json: unknown): RefreshManifest {
   const data = (json && typeof json === "object" ? json : {}) as {
     refreshedAt?: unknown;
-    sources?: Record<string, string>;
+    sources?: Record<string, unknown>;
     fetched?: Record<string, unknown>;
+    files?: Record<string, { source?: unknown; retrieved?: unknown } | null>;
   };
-  const fetched: Record<string, Date> = {};
-  for (const [group, value] of Object.entries(data.fetched ?? {})) {
-    const d = validDate(value);
-    if (d) fetched[group] = d;
+  const files: Record<string, FileRetrieval> = {};
+  for (const [group, value] of Object.entries(data.sources ?? {})) {
+    const source = typeof value === "string" && value ? value : "unknown";
+    files[group] = { source, retrieved: source === "celestrak" ? validDate(data.fetched?.[group]) : null };
   }
-  return { refreshedAt: validDate(data.refreshedAt), source: describeSources(data.sources), fetched };
+  for (const [group, record] of Object.entries(data.files ?? {})) {
+    if (!record || typeof record !== "object") continue;
+    const source = typeof record.source === "string" && record.source ? record.source : "unknown";
+    files[group] = { source, retrieved: validDate(record.retrieved) };
+  }
+  const sources = Object.fromEntries(Object.entries(files).map(([group, f]) => [group, f.source]));
+  return { refreshedAt: validDate(data.refreshedAt), source: describeSources(sources), files };
 }
 
-export const UNKNOWN_MANIFEST: RefreshManifest = { refreshedAt: null, source: "unknown", fetched: {} };
+export const UNKNOWN_MANIFEST: RefreshManifest = { refreshedAt: null, source: "unknown", files: {} };
+
+// "CelesTrak for GPS, GLONASS and BeiDou, and space-track.org (18 SDS) for
+// Galileo": which provider supplied each loaded group's file.
+export function elementSetSources(manifest: RefreshManifest, groups: TleGroupAge[]): string {
+  const bySource = new Map<string, string[]>();
+  for (const g of groups) {
+    const source = manifest.files[g.group]?.source ?? "unknown";
+    bySource.set(source, [...(bySource.get(source) ?? []), g.label]);
+  }
+  const list = (labels: string[]) =>
+    labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}` : labels.join("");
+  const parts = Array.from(bySource, ([source, labels]) =>
+    `${source === "unknown" ? "an unrecorded source" : sourceName(source)} for ${list(labels)}`,
+  );
+  return parts.length > 1 ? `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}` : parts.join("");
+}
 
 // Epoch of a TLE line 1 (columns 19-32, YYDDD.DDDDDDDD), or null if unreadable.
 export function tleEpochFromLine1(line: string): Date | null {
@@ -148,11 +187,16 @@ export function summarizeFreshness(manifest: RefreshManifest | null, groups: Tle
 
   const detail = groups
     .map((g) => {
-      const fetched = manifest?.fetched[g.group];
+      const file = manifest?.files[g.group];
+      const retrieved = !manifest
+        ? "loading"
+        : file?.retrieved
+          ? `${utcMinute(file.retrieved)} from ${sourceName(file.source)}`
+          : `unknown${file && file.source !== "unknown" ? ` (${sourceName(file.source)})` : ""}`;
       const span = g.oldest && g.newest ? `epochs ${utcMinute(g.oldest)} to ${utcMinute(g.newest)}` : "no readable epoch";
       return (
         `${g.label}: ${g.records} records, ${span}, ${g.staleCount} at least ${STALE_DAYS} days old` +
-        `${g.skipped ? `, ${g.skipped} skipped` : ""}; retrieved ${fetched ? utcMinute(fetched) : manifest ? "unknown" : "loading"}`
+        `${g.skipped ? `, ${g.skipped} skipped` : ""}; retrieved ${retrieved}`
       );
     })
     .join("\n");
