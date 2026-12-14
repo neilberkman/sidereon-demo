@@ -2,7 +2,7 @@
 // filling), tracks scroll, and that nothing regressed:
 //   - screenshots the Live section at 1600 and 900 + the live-stage crop
 //   - asserts a click in the LEFT pane changes the observer coords
-//   - asserts NET pill reads 0 and zero console errors
+//   - asserts the pills read "COMPUTED IN THIS TAB" and zero console errors
 //   - REGRESSION: wheel over the globe scrolls the PAGE (never zooms)
 import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
@@ -59,8 +59,8 @@ for (const W of [1600, 900]) {
     // NET pills
     const netLive = (await page.locator("#live-net-pill").textContent())?.trim();
     const netSolve = (await page.locator("#net-pill").textContent())?.trim();
-    if (netLive !== "NET 0") fail.push(`live-net-pill = ${JSON.stringify(netLive)}`);
-    if (netSolve !== "NET 0") fail.push(`net-pill = ${JSON.stringify(netSolve)}`);
+    if (netLive !== "COMPUTED IN THIS TAB") fail.push(`live-net-pill = ${JSON.stringify(netLive)}`);
+    if (netSolve !== "COMPUTED IN THIS TAB") fail.push(`net-pill = ${JSON.stringify(netSolve)}`);
 
     // REGRESSION: wheel over the live globe scrolls the page.
     await page.locator("#observer-pair").scrollIntoViewIfNeeded();

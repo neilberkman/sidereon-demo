@@ -3,7 +3,9 @@
 //   (a) the correction segmented control re-solves and shifts the fix + DOP
 //   (b) the elevation-mask slider re-solves, dropping used sats and moving DOP
 //   (c) zero console errors
-//   (d) NET pill stays 0 after load (zero network after every re-solve)
+//   (d) with every exhibit loaded and the page then taken offline, every
+//       re-solve still works, the pill reads "COMPUTED IN THIS TAB" and no
+//       request beyond the exhibits' data files was made
 //   (e) screenshots of the panel at a couple of settings
 import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
@@ -22,6 +24,17 @@ page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
 await page.goto(BASE, { waitUntil: "load" });
 await page.waitForFunction(() => window.__SIDEREON_READY === true, { timeout: 30000 });
 await page.waitForTimeout(1500);
+// Bring each lazily loaded exhibit into view so its data files arrive, then go
+// offline: everything after this point has to run without the network.
+for (const id of ["#tec-panel", "#track-cleanup-panel", "#rtk-panel"]) {
+  await page.locator(id).scrollIntoViewIfNeeded();
+}
+await page.waitForFunction(
+  () => ["track-net-pill", "rtk-net-pill"].every((id) => document.getElementById(id)?.textContent === "COMPUTED IN THIS TAB")
+    && /ready/.test(document.getElementById("tec-stats")?.textContent ?? ""),
+  { timeout: 30000 },
+);
+await page.context().setOffline(true);
 await page.locator("#solve-panel").scrollIntoViewIfNeeded();
 await page.waitForTimeout(400);
 
@@ -73,6 +86,7 @@ const setMask = async (deg) => {
     (el, v) => {
       el.value = String(v);
       el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true })); // release: solve
     },
     deg,
   );
@@ -163,9 +177,11 @@ await page.screenshot({ path: `${OUT}/solve-overlay-both-masked.png` });
 await page.keyboard.press("Escape");
 await page.waitForTimeout(300);
 
-// ---- (d) NET pill 0 after all those re-solves ----
+// ---- (d) offline re-solves: pill and request log ----
 const net = (await page.$eval("#net-pill", (e) => e.textContent.trim())) || "";
-if (net !== "NET 0") fail.push(`net-pill = ${JSON.stringify(net)} (expected "NET 0")`);
+if (net !== "COMPUTED IN THIS TAB") fail.push(`net-pill = ${JSON.stringify(net)} (expected "COMPUTED IN THIS TAB")`);
+const unexpected = await page.evaluate(() => window.__sidereonNet.unexpected());
+if (unexpected.length) fail.push(`unexpected requests: ${unexpected.join(", ")}`);
 
 await browser.close();
 if (errors.length) fail.push(`${errors.length} console error(s)`);

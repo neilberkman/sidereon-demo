@@ -2,7 +2,7 @@
 // Asserts, against a real preview build:
 //   (a) screenshots the paired block at 1600 and 760
 //   (b) zero console errors
-//   (c) NET pill reads 0 after load (zero network)
+//   (c) the pills read "COMPUTED IN THIS TAB" (no request beyond the data files)
 //   (d) REGRESSION: wheel over the globe scrolls the PAGE (never zooms)
 //   (e) #globe-zoom is visible while #live is in view
 import { chromium } from "playwright";
@@ -51,11 +51,11 @@ await wide.locator("#observer-pair").screenshot({ path: `${OUT}/pair-live-1600.p
 await wide.screenshot({ path: `${OUT}/pair-live-1600-full.png` });
 console.log("shot pair-live-1600");
 
-// (c) NET pills read 0
+// (c) pills report in-tab computation and no unexpected request
 const netLive = (await wide.locator("#live-net-pill").textContent())?.trim();
 const netSolve = (await wide.locator("#net-pill").textContent())?.trim();
-if (netLive !== "NET 0") fail.push(`live-net-pill = ${JSON.stringify(netLive)} (expected "NET 0")`);
-if (netSolve !== "NET 0") fail.push(`net-pill = ${JSON.stringify(netSolve)} (expected "NET 0")`);
+if (netLive !== "COMPUTED IN THIS TAB") fail.push(`live-net-pill = ${JSON.stringify(netLive)} (expected "COMPUTED IN THIS TAB")`);
+if (netSolve !== "COMPUTED IN THIS TAB") fail.push(`net-pill = ${JSON.stringify(netSolve)} (expected "COMPUTED IN THIS TAB")`);
 
 // fullscreen-expand affordance on the skyplot still works
 await wide.locator('.maximize[data-panel="sky"]').click();
