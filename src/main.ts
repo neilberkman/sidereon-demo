@@ -571,6 +571,8 @@ function setupLazyExhibits(): void {
     try {
       await loadTrackCleanupData();
       markExhibit("track", "ready");
+      // The buttons start disabled in the page: a click before the track arrives would do nothing.
+      for (const id of ["track-play", "track-restart"]) ($(id) as HTMLButtonElement).disabled = false;
       renderTrackPanel();
       startTrackLoop();
     } catch (e) {
@@ -580,6 +582,7 @@ function setupLazyExhibits(): void {
   });
   loadOnFirstView("rtk-panel", async () => {
     try {
+      // Run RTK starts disabled in the page and renderRtkPanel enables it once the inputs are here.
       rtkAssets = await loadRtkAssets();
       markExhibit("rtk", "ready");
       renderRtkPanel();

@@ -284,8 +284,8 @@
                 <div class="subhead">REAL WASM TRACKFILTER · PER-EPOCH REPLAY</div>
                 <div class="track-explainer">Fixes arrive with covariances; wide-covariance fixes get almost no weight, so spikes cannot pull the track.</div>
                 <div class="track-controls">
-                  <button class="track-btn" id="track-play" type="button">PLAY</button>
-                  <button class="track-btn" id="track-restart" type="button">RESTART</button>
+                  <button class="track-btn" id="track-play" type="button" disabled>PLAY</button>
+                  <button class="track-btn" id="track-restart" type="button" disabled>RESTART</button>
                   <div class="ctl track-speed-ctl">
                     <span class="ctl-label">REPLAY SPEED <b id="track-speed-val">24x</b></span>
                     <input type="range" class="slider" id="track-speed" min="4" max="120" step="4" value="24" aria-label="Track replay speed" />
@@ -321,7 +321,7 @@
                 <div class="subhead">WTZR / WTZZ · 40 EPOCH RINEX + SP3</div>
                 <div class="rtk-explainer">Parsed, differenced, floated epoch by epoch (the teal path is the float estimate converging on truth), then wide-lane fixed by the WASM engine in this tab.</div>
                 <div class="rtk-controls">
-                  <button class="track-btn" id="rtk-run" type="button">RUN RTK</button>
+                  <button class="track-btn" id="rtk-run" type="button" disabled>RUN RTK</button>
                   <span class="rtk-status-badge" id="rtk-status">IDLE</span>
                 </div>
                 <div class="rtk-readout">
