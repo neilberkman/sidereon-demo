@@ -21,6 +21,21 @@ test("a repeated data file or any other request is unexpected", () => {
   assert.deepEqual(ledger.unexpected, ["/data/gps-ops.tle", "https://example.com/solve"]);
 });
 
+test("a listed path or a WebAssembly binary from another origin is unexpected", () => {
+  const ledger = new FetchLedger();
+  assert.equal(ledger.record("https://cdn.example.com/data/abmf_obs.rnx", BASE), false);
+  assert.equal(ledger.record("https://cdn.example.com/pkg/engine_bg.wasm", BASE), false);
+  assert.equal(ledger.record("http://sidereon.dev/data/global.ionex", BASE), false);
+  // The page's own first fetch of the same file is still expected.
+  assert.equal(ledger.record("/data/abmf_obs.rnx", BASE), true);
+  assert.deepEqual(ledger.unexpected, [
+    "https://cdn.example.com/data/abmf_obs.rnx",
+    "https://cdn.example.com/pkg/engine_bg.wasm",
+    "http://sidereon.dev/data/global.ionex",
+  ]);
+  assert.deepEqual(ledger.assets(), ["/data/abmf_obs.rnx"]);
+});
+
 test("pills report loading, in-tab computation, failure and unexpected requests", () => {
   assert.equal(pillText(undefined, 0), "LOADING");
   assert.equal(pillText("ready", 0), "COMPUTED IN THIS TAB");
