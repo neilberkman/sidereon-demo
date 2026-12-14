@@ -2011,7 +2011,9 @@ function toggleTerminator(on: boolean): void {
   if (on) {
     updateTerminator(new Date());
   } else {
-    globe.setSubSolar(0, 0, false);
+    // The toggle works before the globe exists, and after the element sets
+    // fail to load; a later globe starts with the marker hidden.
+    globe?.setSubSolar(0, 0, false);
     const r = document.getElementById("term-readout");
     if (r) r.textContent = "sub-solar point off";
   }
