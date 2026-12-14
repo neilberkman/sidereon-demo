@@ -276,6 +276,7 @@ let inputs = SolveInputs {
     galileo_nequick: None,
     glonass_channels: Default::default(),
     robust: None,
+    ..SolveInputs::default()
 };
 
 let fix = solve_spp(&sp3, &inputs, true, SolvePolicy::default())?;
@@ -1460,6 +1461,7 @@ PG16  26525.779980    317.327470  -4046.704331   -174.428345
 PG18  -5015.857646  25275.093632   6375.012002    228.975990
 PG20  -1616.930248  16529.064324  20608.733434    527.446900
 PG21   5939.995958  20986.417129  16130.246267     15.584692
+SIDEREON_FOLD_CLOSE
 EOF\`
 
 func main() {
@@ -1540,9 +1542,10 @@ export function highlight(code: string, lang: LangId): string {
 export const FOLD_OPEN = "SIDEREON_FOLD_OPEN";
 export const FOLD_CLOSE = "SIDEREON_FOLD_CLOSE";
 
-// Remove the fold sentinels, restoring the verbatim, copy-paste-ready snippet.
+// Remove every fold sentinel line, restoring the verbatim, copy-paste-ready
+// snippet.
 export function stripFold(code: string): string {
-  return code.replace("\n" + FOLD_OPEN, "").replace("\n" + FOLD_CLOSE, "");
+  return code.replace(new RegExp(`\\n(?:${FOLD_OPEN}|${FOLD_CLOSE})(?=\\n|$)`, "g"), "");
 }
 
 export interface FoldParts {

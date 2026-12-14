@@ -18,6 +18,8 @@
     "src/solve-compare.ts",
     "src/tle-freshness.ts",
     "src/validation-cards.ts",
+    "src/snippets.ts",
+    "src/vite-env.d.ts",
     "tests/**/*.ts"
   ]
 }
