@@ -14,13 +14,30 @@ page.on("console", (message) => {
   if (message.type() === "error") browserErrors.push(`console: ${message.text()}`);
 });
 page.on("pageerror", (error) => browserErrors.push(`pageerror: ${error.message}`));
+const failedRequests = [];
+page.on("requestfailed", (request) => failedRequests.push(`${request.url()} ${request.failure()?.errorText ?? ""}`));
+page.on("response", (response) => {
+  if (response.status() >= 400) failedRequests.push(`${response.url()} HTTP ${response.status()}`);
+});
 
 try {
   await page.goto(BASE, { waitUntil: "load" });
   await page.waitForFunction(() => window.__SIDEREON_READY === true, { timeout: 30_000 });
   await page.locator("#rtk-panel").scrollIntoViewIfNeeded();
   await page.locator("#rtk-run").click();
-  await page.locator("#rtk-status").filter({ hasText: /^FIXED$/ }).waitFor({ timeout: 120_000 });
+  try {
+    await page.locator("#rtk-status").filter({ hasText: /^FIXED$/ }).waitFor({ timeout: 120_000 });
+  } catch (error) {
+    // Record what the panel showed, so a timeout says why the run never fixed.
+    const state = await page.evaluate(() => ({
+      status: document.querySelector("#rtk-status")?.textContent?.trim(),
+      error: document.querySelector("#rtk-error")?.textContent?.trim(),
+      panel: document.querySelector("#rtk-panel")?.innerText?.slice(0, 600),
+    }));
+    await page.locator("#rtk-panel").screenshot({ path: `${OUT}/rtk-timeout.png` }).catch(() => {});
+    console.error(JSON.stringify({ timeout: true, state, browserErrors, failedRequests }, null, 2));
+    throw error;
+  }
 
   const status = (await page.locator("#rtk-status").textContent())?.trim();
   const errorText = (await page.locator("#rtk-error").textContent())?.trim() || "";
