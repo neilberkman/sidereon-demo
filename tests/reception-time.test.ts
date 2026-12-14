@@ -28,6 +28,27 @@ test("fractional seconds carry into GPS and UTC", () => {
   assert.equal(formatCivil(t.utc), "2026-06-24 15:32:12.5");
 });
 
+test("a sub-microsecond fraction survives the GPS and UTC conversions", () => {
+  const t = receptionInstant({ ...ABMF_EPOCH, second: 0.0000001 }, "GPST", 18);
+  assert.equal(formatCivil(t.file), "2026-06-24 15:32:00.0000001");
+  assert.ok(t.utc);
+  assert.equal(formatCivil(t.utc), "2026-06-24 15:31:42.0000001");
+  assert.equal(t.gpsSecondOfWeekS, 315120.0000001);
+  assert.equal(t.gpsSecondOfDayS, 55920.0000001);
+  assert.equal(t.gpsDayOfYear, 175 + 55920.0000001 / 86400);
+  // Near 8.4e8 s doubles are about 1.2e-7 s apart: the count is the nearest
+  // double to the exact instant, not the whole second.
+  assert.equal(t.gpsJ2000S, 835587120 + 0.0000001);
+  assert.notEqual(t.gpsJ2000S, 835587120);
+});
+
+test("a UTC-stamped file keeps its fraction on the way to GPS time", () => {
+  const t = receptionInstant({ ...ABMF_EPOCH, minute: 31, second: 42.0000001 }, "UTC", 18);
+  assert.equal(t.gpsSecondOfWeekS, 315120.0000001);
+  assert.ok(t.utc);
+  assert.equal(formatCivil(t.utc), "2026-06-24 15:31:42.0000001");
+});
+
 test("a UTC-stamped file reaches the same GPS instant", () => {
   const t = receptionInstant({ ...ABMF_EPOCH, minute: 31, second: 42 }, "UTC", 18);
   assert.equal(t.gpsSecondOfWeekS, 315120);

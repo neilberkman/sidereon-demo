@@ -54,23 +54,36 @@ export function offsetToGpsS(scale: string, gpsMinusUtcS: number | null): number
   }
 }
 
-function calendarSeconds(t: CivilTime): number {
-  return Date.UTC(t.year, t.month - 1, t.day, t.hour, t.minute, 0) / 1000 + t.second;
+// Whole calendar seconds of the epoch fields and the fraction of a second, kept
+// apart: added to a calendar count near 1.8e9 s, where neighbouring doubles
+// are about 2.4e-7 s apart, a smaller fraction would be lost.
+function calendarSeconds(t: CivilTime): { whole: number; fraction: number } {
+  const second = Math.floor(t.second);
+  return {
+    whole: Date.UTC(t.year, t.month - 1, t.day, t.hour, t.minute, second) / 1000,
+    fraction: t.second - second,
+  };
 }
 
-// Calendar fields for seconds since 2000-01-01T12:00:00 of the same scale, with
-// the fractional second kept on `second`.
-export function civilFromJ2000S(j2000S: number): CivilTime {
-  const whole = Math.floor(j2000S);
-  const d = new Date((whole + J2000_CALENDAR_S) * 1000);
+// Calendar fields for whole seconds since 2000-01-01T12:00:00 of one scale,
+// with `fraction` added to `second` only at the end.
+function civilFromParts(wholeJ2000S: number, fraction: number): CivilTime {
+  const d = new Date((wholeJ2000S + J2000_CALENDAR_S) * 1000);
   return {
     year: d.getUTCFullYear(),
     month: d.getUTCMonth() + 1,
     day: d.getUTCDate(),
     hour: d.getUTCHours(),
     minute: d.getUTCMinutes(),
-    second: d.getUTCSeconds() + (j2000S - whole),
+    second: d.getUTCSeconds() + fraction,
   };
+}
+
+// Calendar fields for seconds since 2000-01-01T12:00:00 of the same scale, with
+// the fractional second kept on `second`.
+export function civilFromJ2000S(j2000S: number): CivilTime {
+  const whole = Math.floor(j2000S);
+  return civilFromParts(whole, j2000S - whole);
 }
 
 export function receptionInstant(
@@ -78,24 +91,29 @@ export function receptionInstant(
   scale: string,
   gpsMinusUtcS: number | null,
 ): ReceptionInstant {
-  const gpsJ2000S = calendarSeconds(file) - J2000_CALENDAR_S + offsetToGpsS(scale, gpsMinusUtcS);
-  const gpsSinceEpochS = gpsJ2000S + J2000_CALENDAR_S - GPS_EPOCH_CALENDAR_S;
-  const gpsWeek = Math.floor(gpsSinceEpochS / SECONDS_PER_WEEK);
-  const gpsSecondOfWeekS = gpsSinceEpochS - gpsWeek * SECONDS_PER_WEEK;
-  const gpsSecondOfDayS = gpsSecondOfWeekS % SECONDS_PER_DAY;
-  const gps = civilFromJ2000S(gpsJ2000S);
+  // Whole seconds and the fraction go through the scale offsets separately and
+  // meet only in quantities small enough to hold both (second of week, second
+  // of day, calendar second) and in the J2000 count the solver takes.
+  const { whole, fraction } = calendarSeconds(file);
+  const gpsWholeJ2000S = whole - J2000_CALENDAR_S + offsetToGpsS(scale, gpsMinusUtcS);
+  const gpsWholeSinceEpochS = gpsWholeJ2000S + J2000_CALENDAR_S - GPS_EPOCH_CALENDAR_S;
+  const gpsWeek = Math.floor(gpsWholeSinceEpochS / SECONDS_PER_WEEK);
+  const gpsWholeOfWeekS = gpsWholeSinceEpochS - gpsWeek * SECONDS_PER_WEEK;
+  const gpsSecondOfWeekS = gpsWholeOfWeekS + fraction;
+  const gpsSecondOfDayS = (gpsWholeOfWeekS % SECONDS_PER_DAY) + fraction;
+  const gps = civilFromParts(gpsWholeJ2000S, fraction);
   // Both instants are UTC-calendar midnights, so the quotient is an exact integer.
   const dayIndex = (Date.UTC(gps.year, gps.month - 1, gps.day) - Date.UTC(gps.year, 0, 1)) / 86400000;
   return {
     scale,
     file,
-    gpsJ2000S,
+    gpsJ2000S: gpsWholeJ2000S + fraction,
     gpsWeek,
     gpsSecondOfWeekS,
     gpsSecondOfDayS,
     gpsDayOfYear: 1 + dayIndex + gpsSecondOfDayS / SECONDS_PER_DAY,
     gpsMinusUtcS,
-    utc: gpsMinusUtcS === null ? null : civilFromJ2000S(gpsJ2000S - gpsMinusUtcS),
+    utc: gpsMinusUtcS === null ? null : civilFromParts(gpsWholeJ2000S - gpsMinusUtcS, fraction),
   };
 }
 
