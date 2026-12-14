@@ -50,6 +50,20 @@ test("ABMF recording uses one GPS reception instant for the solve, the mask and 
 
     const raw = engine.solveSpp(data, { ionosphere: false, troposphere: false }, 0);
     assert.ok(raw.distanceFromHeaderM > 0 && raw.distanceFromHeaderM < 100, `${raw.distanceFromHeaderM} m`);
+
+    // All four configurations at one mask share one coarse seed and give the
+    // same fixes as solving each configuration on its own.
+    const configs = engine.solveSppConfigs(data, 10);
+    for (const key of ["none", "iono", "tropo", "both"]) {
+      const corrections = { ionosphere: key === "iono" || key === "both", troposphere: key === "tropo" || key === "both" };
+      const alone = engine.solveSpp(data, corrections, 10);
+      assert.deepEqual(Array.from(configs[key].positionM), Array.from(alone.positionM), key);
+      assert.deepEqual(configs[key].usedSats, alone.usedSats, key);
+      assert.equal(configs[key].elevationMaskDeg, 10);
+      assert.equal(configs[key].computeMs, configs[key].coarseMs + configs[key].correctedMs);
+    }
+    assert.equal(configs.none.correctedMs, 0);
+    assert.equal(configs.both.coarseMs, configs.none.coarseMs);
   } finally {
     await vite.close();
     globalThis.fetch = originalFetch;
