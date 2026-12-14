@@ -32,6 +32,11 @@ import init, {
   type SppRequest,
   type Sp3,
 } from "@neilberkman/sidereon";
+// The engine binary, by the URL the build gives it. The package's exports do
+// not list the file, so it is addressed by path. Passing this URL to `init`
+// makes it the one engine request the page makes, and the request accounting
+// expects exactly this URL.
+import engineWasmUrl from "../node_modules/@neilberkman/sidereon/pkg/sidereon_bg.wasm?url";
 import type { Constellation } from "./colors";
 import { formatCivil, receptionInstant, type ReceptionInstant } from "./reception-time";
 import { tleDayInYear } from "./tle-freshness";
@@ -71,6 +76,8 @@ export interface Sat {
   tle: Tle;
 }
 
+export const ENGINE_WASM_URL: string = engineWasmUrl;
+
 let engineStart: Promise<void> | null = null;
 
 // One instantiation per thread, however many callers ask at once: two
@@ -78,7 +85,7 @@ let engineStart: Promise<void> | null = null;
 // replace the memory the first caller's handles live in. A failed start is
 // forgotten so a later call can try again.
 export function initEngine(): Promise<void> {
-  engineStart ??= init().then(
+  engineStart ??= init({ module_or_path: ENGINE_WASM_URL }).then(
     () => undefined,
     (e: unknown) => {
       engineStart = null;

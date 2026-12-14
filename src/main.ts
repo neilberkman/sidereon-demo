@@ -13,6 +13,7 @@ import {
   smoothTrackRts,
 } from "@neilberkman/sidereon";
 import {
+  ENGINE_WASM_URL,
   initEngine,
   parseTleFile,
   okFetch,
@@ -125,9 +126,9 @@ function onIdle(fn: () => void, timeout = 1500): void {
 
 // ---- network accounting ----------------------------------------------------
 // Each exhibit fetches its own data files once, some only when its panel first
-// comes into view; any other request is unexpected and shown on the pills.
-// Solves and re-solves never fetch.
-const fetchLedger = new FetchLedger();
+// comes into view, and the engine fetches its binary once; any other request
+// is unexpected and shown on the pills. Solves and re-solves never fetch.
+const fetchLedger = new FetchLedger(ENGINE_WASM_URL);
 const unexpectedFetches = fetchLedger.unexpected;
 const realFetch = window.fetch.bind(window);
 window.fetch = ((...args: Parameters<typeof fetch>) => {

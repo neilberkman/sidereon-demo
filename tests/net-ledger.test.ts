@@ -3,9 +3,10 @@ import test from "node:test";
 import { FetchLedger, awaitingText, pillText } from "../src/net-ledger.js";
 
 const BASE = "https://sidereon.dev/";
+const ENGINE = "/assets/sidereon_bg-Dh0sYF_S.wasm";
 
 test("each exhibit data file is expected once, wherever and whenever it loads", () => {
-  const ledger = new FetchLedger();
+  const ledger = new FetchLedger(ENGINE);
   assert.equal(ledger.record("/data/abmf_obs.rnx", BASE), true);
   // A panel that loads its file on first view, after the solve is already up.
   assert.equal(ledger.record("https://sidereon.dev/data/global.ionex", BASE), true);
@@ -14,15 +15,25 @@ test("each exhibit data file is expected once, wherever and whenever it loads", 
 });
 
 test("a repeated data file or any other request is unexpected", () => {
-  const ledger = new FetchLedger();
+  const ledger = new FetchLedger(ENGINE);
   ledger.record("/data/gps-ops.tle", BASE);
   assert.equal(ledger.record("/data/gps-ops.tle", BASE), false);
   assert.equal(ledger.record("https://example.com/solve", BASE), false);
   assert.deepEqual(ledger.unexpected, ["/data/gps-ops.tle", "https://example.com/solve"]);
 });
 
+test("only the engine's own binary is an expected WebAssembly request", () => {
+  const ledger = new FetchLedger(ENGINE);
+  assert.equal(ledger.record("/assets/other_bg-1a2b3c4d.wasm", BASE), false);
+  assert.equal(ledger.record("/data/extra.wasm", BASE), false);
+  assert.equal(ledger.record("https://sidereon.dev/assets/sidereon_bg-Dh0sYF_S.wasm", BASE), true);
+  assert.equal(ledger.record(ENGINE, BASE), false); // a second fetch
+  assert.deepEqual(ledger.unexpected, ["/assets/other_bg-1a2b3c4d.wasm", "/data/extra.wasm", ENGINE]);
+  assert.deepEqual(ledger.assets(), [ENGINE]);
+});
+
 test("a listed path or a WebAssembly binary from another origin is unexpected", () => {
-  const ledger = new FetchLedger();
+  const ledger = new FetchLedger(ENGINE);
   assert.equal(ledger.record("https://cdn.example.com/data/abmf_obs.rnx", BASE), false);
   assert.equal(ledger.record("https://cdn.example.com/pkg/engine_bg.wasm", BASE), false);
   assert.equal(ledger.record("http://sidereon.dev/data/global.ionex", BASE), false);
