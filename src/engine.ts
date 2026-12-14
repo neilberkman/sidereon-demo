@@ -371,7 +371,7 @@ export interface SppResult {
   // engine's SppSolution. `null` only if the geometry was rank-deficient.
   dop: { gdop: number; pdop: number; hdop: number; vdop: number; tdop: number } | null;
   distanceFromHeaderM: number; // 3D distance from the RINEX header position
-  computeMs: number; // both solve stages, measured when this result was computed
+  computeMs: number; // coarse + corrected stages (coarse alone for RAW), measured when this result was computed
   coarseMs: number; // stage 1: no-atmosphere fix from the geocentre
   correctedMs: number; // stage 2: corrected re-solve from that seed (0 for RAW)
   corrections: Corrections;

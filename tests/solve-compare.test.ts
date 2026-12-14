@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SolveCache, compareSolves, corrFor, shiftNote, type SolveSummary } from "../src/solve-compare.js";
+import {
+  SolveCache,
+  compareSolves,
+  computeCell,
+  computeLabel,
+  corrFor,
+  shiftNote,
+  type SolveSummary,
+} from "../src/solve-compare.js";
 
 function fix(
   key: "none" | "iono" | "both",
@@ -67,4 +75,17 @@ test("the cache solves each mask once per input and reuses it for every correcti
   assert.equal(solves, 2);
   cache.get({}, 10, solve(10));
   assert.equal(solves, 3);
+});
+
+test("each compute time is named by the stages it covers", () => {
+  // RAW is the coarse stage alone; its time must not be called both stages.
+  const raw = { computeMs: 0.42, coarseMs: 0.42, correctedMs: 0, corrections: corrFor("none") };
+  const both = { computeMs: 1.1, coarseMs: 0.42, correctedMs: 0.68, corrections: corrFor("both") };
+  assert.equal(computeCell(raw, 2), "0.42 ms · coarse only");
+  assert.equal(computeCell(both, 2), "1.10 ms · coarse + corrected");
+  assert.equal(computeLabel(raw), "0.4 ms (coarse only)");
+  assert.equal(computeLabel(both), "1.1 ms (coarse 0.4 + corrected 0.7)");
+  // A corrected stage that reads 0 ms on a coarse clock still ran.
+  const fast = { computeMs: 0.4, coarseMs: 0.4, correctedMs: 0, corrections: corrFor("iono") };
+  assert.equal(computeCell(fast, 1), "0.4 ms · coarse + corrected");
 });

@@ -2,7 +2,8 @@
 // Asserts, by driving the actual controls and reading the rendered values:
 //   (a) the correction segmented control re-solves and shifts the fix + DOP
 //   (b) the elevation-mask slider re-solves, dropping used sats and moving DOP
-//   (c) zero console errors
+//   (c) zero console errors, and each compute time named by the stages it
+//       covers (RAW is the coarse stage alone), inline and in the overlay
 //   (d) with every exhibit loaded and the page then taken offline, every
 //       re-solve still works, the pill reads "COMPUTED IN THIS TAB" and no
 //       request beyond the exhibits' data files was made
@@ -66,6 +67,9 @@ const metrics = async () => {
         if (cells[0]?.endsWith("DOP") && cells.length === 3) {
           dop[cells[0]] = { raw: cells[1], active: cells[2] };
         }
+        if (cells[0] === "COMPUTE" && cells.length === 3) {
+          dop["OVERLAY COMPUTE"] = { raw: cells[1], active: cells[2] };
+        }
       });
       return dop;
     }),
@@ -102,11 +106,27 @@ const usedCount0 = Number(m0["SATS USED"].active);
 console.log("baseline NONE mask0:", llh0, "| PDOP", m0.PDOP.active, "| used", usedCount0);
 await page.locator("#solve-panel").screenshot({ path: `${OUT}/solve-none-mask0.png` });
 
+// Each compute cell names the stages its time covers.
+const checkStages = (m, setting, active) => {
+  for (const row of ["COMPUTE", "OVERLAY COMPUTE"]) {
+    const cell = m[row];
+    if (!cell) {
+      fail.push(`${setting}: no ${row} row`);
+      continue;
+    }
+    if (!cell.raw.endsWith("ms · coarse only")) fail.push(`${setting}: ${row} RAW reads ${JSON.stringify(cell.raw)}`);
+    if (!cell.active.endsWith(`ms · ${active}`)) fail.push(`${setting}: ${row} selected reads ${JSON.stringify(cell.active)}`);
+  }
+};
+checkStages(m0, "NONE", "coarse only");
+
 // ---- (a) corrections: BOTH at mask 0 must move the position ----
 await setCorr("both");
 const llhBoth = await llh();
 const mBoth = await metrics();
 console.log("BOTH mask0:", llhBoth, "| PDOP", mBoth.PDOP.active, "| head:", await headline());
+console.log("compute NONE:", m0.COMPUTE, "| BOTH:", mBoth.COMPUTE);
+checkStages(mBoth, "BOTH", "coarse + corrected");
 if (llhBoth === llh0) fail.push("corrections NONE->BOTH did not change the displayed LLH position");
 if (mBoth["SATS USED"].active !== String(usedCount0))
   fail.push("corrections changed the used-sat count (should not at mask 0)");
