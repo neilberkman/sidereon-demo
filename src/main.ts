@@ -369,6 +369,7 @@ async function boot() {
   }
   $("wasm-badge").textContent = "WASM · HOT";
   $("wasm-badge").classList.add("hot");
+  ($("term-toggle") as HTMLInputElement).disabled = false;
 
   // The attitude panel computes when it first scrolls into view, in the scene
   // worker, from the ABMF broadcast navigation file alone. The solve reads the
@@ -511,6 +512,7 @@ async function startConstellation(): Promise<void> {
         .__sidereonPerf = { setObserver: (lat, lon) => setObserver(lat, lon, true) };
     }
     markExhibit("constellation", "ready");
+    refreshGlobeOverlay();
     onIdle(() => globe.buildOrbitRings(nowMicros(new Date())), 1800);
   } catch (e) {
     showError("constellation unavailable", e);
@@ -519,7 +521,7 @@ async function startConstellation(): Promise<void> {
 }
 
 function constellationUnavailable(msg: string): void {
-  markExhibit("constellation", "failed");
+  markExhibit("constellation", "failed", msg);
   const muted = (text: string) => {
     const d = document.createElement("div");
     d.className = "muted";
@@ -537,6 +539,7 @@ function constellationUnavailable(msg: string): void {
   for (const id of ["coverage-mask", "conj-a", "conj-window", "iod-sat", "iod-step"]) {
     ($(id) as HTMLInputElement | HTMLSelectElement).disabled = true;
   }
+  refreshGlobeOverlay();
 }
 
 // Panels whose data files are loaded the first time the panel comes within
@@ -1997,9 +2000,8 @@ function refreshSlant() {
 // Refresh the globe's sub-solar marker + terminator ring from the engine's
 // analytic Sun ephemeris at `now`, and update the panel's lat/lon readout.
 function updateTerminator(now: Date): void {
-  if (!globe) return; // applied once the globe exists
   const ss = subSolarLL(now);
-  globe.setSubSolar(ss.lat, ss.lon, true);
+  globe?.setSubSolar(ss.lat, ss.lon, true);
   const ns = ss.lat >= 0 ? "N" : "S";
   const ew = ss.lon >= 0 ? "E" : "W";
   const r = document.getElementById("term-readout");
@@ -2643,26 +2645,29 @@ function renderSkyOverlayTable() {
 function renderGlobeOverlay() {
   // The featured globe is the page backdrop; in focus mode it is full-bleed and
   // interactive behind this near-transparent readout.
-  const counts: Record<string, number> = {};
-  for (const s of sats) counts[s.constellation] = (counts[s.constellation] || 0) + 1;
-  const legend = (Object.keys(CONSTELLATION) as Constellation[])
-    .map(
-      (c) =>
-        `<div class="legend-row"><span class="sw" style="background:${CONSTELLATION[c].css};box-shadow:0 0 8px ${CONSTELLATION[c].css}"></span><span class="nm">${CONSTELLATION[c].full}</span><span class="ct">${counts[c] || 0}</span></div>`,
-    )
-    .join("");
   $("overlay-body").innerHTML = `
     <div class="ov-globe">
       <div class="ov-readout">
-        <div class="ov-sub">TRACKED · ${sats.length} OBJECTS</div>
-        ${legend}
+        <div class="ov-sub" id="ov-globe-status"></div>
+        <div id="ov-globe-legend"></div>
         <div id="ov-globe-controls"></div>
-        <div class="ov-prov">Real CelesTrak element sets propagated by the engine's SGP4. Orbits are drawn in the inertial TEME scene; ground tracks pass through the validated TEME → GCRS → ITRS frame pipeline. Drag to orbit, zoom with the + and − controls, click to set an observer.</div>
+        <div class="ov-prov" id="ov-globe-provenance" hidden>Real CelesTrak element sets propagated by the engine's SGP4. Orbits are drawn in the inertial TEME scene; ground tracks pass through the validated TEME → GCRS → ITRS frame pipeline. Drag to orbit, zoom with the + and − controls, click to set an observer.</div>
       </div>
     </div>`;
   // Bring the live day/night terminator toggle into the focused globe view so
   // the expanded panel keeps the control the inline legend panel has.
   relocate(document.querySelector<HTMLElement>("#legend-panel .term-ctl"), $("ov-globe-controls"));
+  refreshGlobeOverlay();
+}
+
+function refreshGlobeOverlay(): void {
+  if (overlayPanel !== "globe") return;
+  const ready = exhibitState.get("constellation") === "ready";
+  $("ov-globe-status").textContent = ready
+    ? `TRACKED · ${sats.length} OBJECTS`
+    : exhibitAwaiting("constellation", "Loading element sets…");
+  $("ov-globe-legend").innerHTML = ready ? $("legend-body").innerHTML : "";
+  $("ov-globe-provenance").hidden = !ready;
 }
 
 function renderTecOverlay() {

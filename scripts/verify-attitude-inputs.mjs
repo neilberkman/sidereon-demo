@@ -3,14 +3,15 @@
 // answer 404; the element-set files are held until the attitude panel has
 // drawn; the ABMF observation file answers 404. In each, the panel must draw
 // G09, the navigation file must be requested once, and the page must raise no
-// uncaught error. The first two cases also switch the sub-solar toggle on and
-// off while no globe exists.
+// uncaught error. The first two cases also check the sub-solar readout and
+// the expanded constellation status before a globe exists.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
 const BASE = process.env.BASE || "http://localhost:4173";
 
 const notFound = (route) => route.fulfill({ status: 404, contentType: "text/plain", body: "Not Found" });
+const subSolarCoordinates = /^sub-solar \d+\.\d°[NS] \d+\.\d°[EW]$/;
 
 // Scroll to the attitude panel and wait until it has drawn G09 or stated why
 // it could not.
@@ -82,9 +83,15 @@ await check(
     await page.waitForFunction(() => window.__SIDEREON_READY === true, undefined, { timeout: 30000 });
     assert.equal(await globeReady(page), false);
     const subSolarOn = await setSubSolar(page, true);
+    assert.match(subSolarOn, subSolarCoordinates, "sub-solar coordinates with element sets unavailable");
     const subSolarOff = await setSubSolar(page, false);
     assert.equal(subSolarOff, "sub-solar point off");
-    return { subSolarOn, subSolarOff, attitude: await attitudeResult(page) };
+    await page.getByRole("button", { name: "Expand globe view" }).click();
+    const globeStatus = (await page.locator(".ov-globe .ov-sub").textContent())?.trim() ?? "";
+    assert.equal(globeStatus, "element sets unavailable: no element-set file loaded");
+    assert.equal(await page.locator(".ov-globe .ov-prov").isVisible(), false);
+    await page.locator("#overlay-close").click();
+    return { subSolarOn, subSolarOff, globeStatus, attitude: await attitudeResult(page) };
   },
 );
 
@@ -98,18 +105,26 @@ await check(
       await route.continue().catch(() => {});
     }),
   async (page) => {
-    const subSolarOn = await setSubSolar(page, true);
-    const subSolarOff = await setSubSolar(page, false);
-    assert.equal(subSolarOff, "sub-solar point off");
     const attitude = await attitudeResult(page);
     const globeBeforeRelease = await globeReady(page);
     assert.equal(globeBeforeRelease, false, "the globe exists before the element sets arrived");
+    const subSolarOn = await setSubSolar(page, true);
+    assert.match(subSolarOn, subSolarCoordinates, "sub-solar coordinates while element sets load");
+    const subSolarOff = await setSubSolar(page, false);
+    assert.equal(subSolarOff, "sub-solar point off");
+    await page.getByRole("button", { name: "Expand globe view" }).click();
+    const status = page.locator(".ov-globe .ov-sub");
+    const provenance = page.locator(".ov-globe .ov-prov");
+    assert.equal((await status.textContent())?.trim(), "Loading element sets…");
+    assert.equal(await provenance.isVisible(), false);
     release();
     await page.waitForFunction(() => document.getElementById("globe-host")?.classList.contains("ready"), undefined, {
       timeout: 60000,
     });
+    assert.match((await status.textContent())?.trim() ?? "", /^TRACKED · [1-9]\d* OBJECTS$/);
+    assert.equal(await provenance.isVisible(), true);
     const subSolarWithGlobe = await setSubSolar(page, true);
-    assert.match(subSolarWithGlobe, /^sub-solar \d/);
+    assert.match(subSolarWithGlobe, subSolarCoordinates);
     return { subSolarOn, subSolarOff, attitude, globeBeforeRelease, subSolarWithGlobe };
   },
 );
