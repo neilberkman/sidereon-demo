@@ -97,14 +97,24 @@ export function elementSetSources(manifest: RefreshManifest, groups: TleGroupAge
   return parts.length > 1 ? `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}` : parts.join("");
 }
 
-// Epoch of a TLE line 1 (columns 19-32, YYDDD.DDDDDDDD), or null if unreadable.
+// A TLE epoch's one-based day of year lies in its year: from day 1 up to the
+// end of the year's last day (day 366.0 in a 365-day year). The engine reads a
+// larger day without complaint and carries it into a later year (day 999 of
+// 2026 lands in September 2028), so the page checks it itself.
+export function tleDayInYear(year: number, dayOfYear: number): boolean {
+  const daysInYear = (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / DAY_MS;
+  return Number.isFinite(dayOfYear) && dayOfYear >= 1 && dayOfYear <= daysInYear + 1;
+}
+
+// Epoch of a TLE line 1 (columns 19-32, YYDDD.DDDDDDDD), or null if unreadable
+// or outside its year.
 export function tleEpochFromLine1(line: string): Date | null {
   const ep = line.slice(18, 32).trim();
   if (!/^\d{5}(\.\d+)?$/.test(ep)) return null;
   const yy = Number(ep.slice(0, 2));
   const year = yy < 57 ? 2000 + yy : 1900 + yy;
   const doy = Number(ep.slice(2));
-  if (!Number.isFinite(doy) || doy < 1) return null;
+  if (!tleDayInYear(year, doy)) return null;
   return new Date(Date.UTC(year, 0, 1) + (doy - 1) * DAY_MS);
 }
 

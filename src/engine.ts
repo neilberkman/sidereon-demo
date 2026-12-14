@@ -34,6 +34,7 @@ import init, {
 } from "@neilberkman/sidereon";
 import type { Constellation } from "./colors";
 import { formatCivil, receptionInstant, type ReceptionInstant } from "./reception-time";
+import { tleDayInYear } from "./tle-freshness";
 import {
   CORR_KEYS,
   corrFor,
@@ -89,7 +90,9 @@ export function initEngine(): Promise<void> {
 
 // One TLE file is a sequence of (name, line1, line2) triples. A few CelesTrak
 // entries occasionally carry a checksum advisory; the constructor still parses
-// them, so a throw is a genuinely malformed set and is skipped.
+// them, so a throw is a genuinely malformed set and is skipped. So is a set
+// whose epoch day lies past the end of its year, which the constructor
+// accepts; the footer's epoch summary counts it as skipped too.
 export function parseTleFile(text: string, constellation: Constellation): Sat[] {
   const lines = text.split(/\r?\n/).map((l) => l.replace(/\s+$/, ""));
   const sats: Sat[] = [];
@@ -101,8 +104,11 @@ export function parseTleFile(text: string, constellation: Constellation): Sat[] 
     const name = (lines[i - 1] || l1).trim();
     try {
       const tle = new Tle(l1, l2);
-      const prn = prnFor(name, constellation, tle.catalogNumber);
-      sats.push({ name, prn, constellation, tle });
+      if (tleDayInYear(tle.epochYear, tle.epochDayOfYear)) {
+        sats.push({ name, prn: prnFor(name, constellation, tle.catalogNumber), constellation, tle });
+      } else {
+        tle.free();
+      }
     } catch {
       // malformed element set, skip
     }

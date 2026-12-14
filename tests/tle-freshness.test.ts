@@ -27,6 +27,31 @@ test("TLE epoch field reads as UTC with the day fraction", () => {
   assert.equal(epoch?.toISOString(), "2026-12-06T12:00:00.000Z");
 });
 
+test("an epoch day past the end of its year is unreadable", () => {
+  const epoch = (field: string) => tleEpochFromLine1(`1 43539U 18057A   ${field}  .00000002  00000+0  00000+0 0  9992`);
+  assert.equal(epoch("26999.00000000"), null);
+  assert.equal(epoch("26366.50000000"), null); // 2026 has 365 days
+  assert.equal(epoch("24367.00000001"), null);
+  assert.equal(epoch("26000.50000000"), null);
+  assert.equal(epoch("26365.50000000")?.toISOString(), "2026-12-31T12:00:00.000Z");
+  assert.equal(epoch("24366.50000000")?.toISOString(), "2024-12-31T12:00:00.000Z");
+  assert.equal(epoch("26366.00000000")?.toISOString(), "2027-01-01T00:00:00.000Z");
+});
+
+test("a record dated past its year's end stays out of the epoch span and counts as skipped", () => {
+  const group = summarizeTleGroup(
+    "beidou",
+    "BeiDou",
+    [record("BEIDOU-3 M1 (C19)", "26347.00000000"), record("BEIDOU-3 M2 (C20)", "26999.00000000")].join("\n"),
+    1,
+    NOW,
+  );
+  assert.equal(group.records, 2);
+  assert.equal(group.skipped, 1);
+  assert.equal(group.newest?.toISOString(), "2026-12-13T00:00:00.000Z");
+  assert.match(summarizeFreshness(parseRefreshManifest({}), [group]).age, /EPOCHS 2026-12-13 00:00 UTC → 2026-12-13 00:00 UTC/);
+});
+
 test("a fresh manifest with one old BeiDou record is flagged as stale", () => {
   const manifest = parseRefreshManifest({
     refreshedAt: "2026-12-13T20:01:02Z",
