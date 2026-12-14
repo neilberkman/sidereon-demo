@@ -1129,6 +1129,9 @@ main {
 .panel-foot.stale {
   color: var(--amber);
 }
+.panel-foot .foot-line {
+  display: block;
+}
 .hero-llh {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

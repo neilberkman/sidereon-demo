@@ -44,8 +44,8 @@ import {
 
 // Fetch wrapper that fails loudly on a non-2xx response so a missing or
 // truncated data file surfaces as a clear error instead of a parse crash.
-export async function okFetch(url: string): Promise<Response> {
-  const r = await fetch(url);
+export async function okFetch(url: string, init?: RequestInit): Promise<Response> {
+  const r = await fetch(url, init);
   if (!r.ok) throw new Error(`fetch ${url} -> ${r.status} ${r.statusText}`);
   return r;
 }
