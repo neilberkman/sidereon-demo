@@ -67,6 +67,15 @@ test("a missing manifest leaves source and refresh time unknown", () => {
   assert.equal(summary.stale, false);
 });
 
+test("record ages are summarized while the refresh manifest is still loading", () => {
+  const groups = [summarizeTleGroup("gps-ops", "GPS", record("GPS BIIF-1 (PRN 25)", "26347.50000000"), 1, NOW)];
+  const pending = summarizeFreshness(null, groups);
+  assert.equal(pending.retrieval, "TLE · SOURCE AND REFRESH TIME LOADING");
+  assert.equal(pending.age, "1 RECORDS · EPOCHS 2026-12-13 12:00 UTC → 2026-12-13 12:00 UTC · NONE 3+ DAYS OLD");
+  assert.match(pending.detail, /^GPS: 1 records, .*; retrieved loading$/);
+  assert.equal(pending.stale, false);
+});
+
 test("records the engine rejected count as skipped", () => {
   const group = summarizeTleGroup(
     "galileo",

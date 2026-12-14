@@ -259,8 +259,10 @@ function validateTleText(text: string, label: string): string {
 
 // Retrieval and orbital age are reported separately: the refresh manifest says
 // when and from where the files were fetched; each record's epoch says how old
-// its orbit is.
-let tleManifest: RefreshManifest = UNKNOWN_MANIFEST;
+// its orbit is. The manifest does not hold up the element sets: it is applied
+// to the footer whenever it arrives (null until its request settles).
+let tleManifest: RefreshManifest | null = null;
+let tleAges: TleGroupAge[] = [];
 const CONSTELLATION_LABEL: Record<Constellation, string> = {
   GPS: "GPS",
   GAL: "Galileo",
@@ -281,6 +283,7 @@ async function loadTleRefreshManifest(): Promise<void> {
   } catch {
     tleManifest = UNKNOWN_MANIFEST;
   }
+  if (exhibitState.get("constellation") === "ready") updateTleFreshnessFoot();
 }
 
 async function fetchBundledTle(file: string): Promise<string> {
@@ -296,9 +299,9 @@ async function loadTleSource(entry: (typeof CELESTRAK_GROUPS)[number]): Promise<
   return { ...entry, text, mode: "daily" };
 }
 
-function updateTleFreshnessFoot(groups: TleGroupAge[]): void {
+function updateTleFreshnessFoot(): void {
   const foot = $("legend-foot");
-  const summary = summarizeFreshness(tleManifest, groups);
+  const summary = summarizeFreshness(tleManifest, tleAges);
   const retrieval = document.createElement("span");
   retrieval.className = "foot-line";
   retrieval.textContent = summary.retrieval;
@@ -441,11 +444,9 @@ function solveUnavailable(msg: string): void {
 // others are still shown.
 async function startConstellation(): Promise<void> {
   try {
-    const manifest = loadTleRefreshManifest();
+    void loadTleRefreshManifest();
     const groups = await Promise.allSettled(CELESTRAK_GROUPS.map((entry) => loadTleSource(entry)));
-    await manifest;
     const loadedAtMs = Date.now();
-    const tleAges: TleGroupAge[] = [];
     const missing: string[] = [];
     groups.forEach((group, i) => {
       const entry = CELESTRAK_GROUPS[i];
@@ -498,7 +499,7 @@ async function startConstellation(): Promise<void> {
     skyPanel = new Skyplot($("skyplot") as HTMLCanvasElement, maskDeg);
     updateSkyLoopState();
     buildLegend(missing);
-    updateTleFreshnessFoot(tleAges);
+    updateTleFreshnessFoot();
     buildLabControls(); // populate the conjunction + IOD satellite pickers
 
     startLoop();
