@@ -34,6 +34,13 @@ import init, {
 } from "@neilberkman/sidereon";
 import type { Constellation } from "./colors";
 import { formatCivil, receptionInstant, type ReceptionInstant } from "./reception-time";
+import {
+  CORR_KEYS,
+  corrFor,
+  type CorrKey,
+  type Corrections,
+  type SolveComparison,
+} from "./solve-compare";
 
 // Fetch wrapper that fails loudly on a non-2xx response so a missing or
 // truncated data file surfaces as a clear error instead of a parse crash.
@@ -364,19 +371,17 @@ export interface SppResult {
   // engine's SppSolution. `null` only if the geometry was rank-deficient.
   dop: { gdop: number; pdop: number; hdop: number; vdop: number; tdop: number } | null;
   distanceFromHeaderM: number; // 3D distance from the RINEX header position
-  computeMs: number;
-  corrections: { ionosphere: boolean; troposphere: boolean };
+  computeMs: number; // both solve stages, measured when this result was computed
+  coarseMs: number; // stage 1: no-atmosphere fix from the geocentre
+  correctedMs: number; // stage 2: corrected re-solve from that seed (0 for RAW)
+  corrections: Corrections;
   elevationMaskDeg: number; // mask actually applied to this fix (0 = full sky)
   obsCount: number; // pseudoranges presented to the solver
   usedCount: number; // satellites in the accepted solution
 }
 
-export interface DualSolve {
-  raw: SppResult; // broadcast geometry + clock only, no atmosphere
-  corrected: SppResult; // + Klobuchar ionosphere + Saastamoinen troposphere
-  deltaM: number; // 3D position shift raw -> corrected
-  deltaHeightM: number; // vertical component of that shift
-}
+// RAW and the selected configuration, both at the same mask.
+export type DualSolve = SolveComparison<SppResult>;
 
 // Provenance read straight from the bundled real RINEX inputs, for the proof
 // panel. Hashes are SHA-256 of the exact bytes the engine consumed.
@@ -629,8 +634,9 @@ function buildResult(
     residualsM: Float64Array;
     dop?: { gdop: number; pdop: number; hdop: number; vdop: number; tdop: number };
   },
-  corrections: { ionosphere: boolean; troposphere: boolean },
-  computeMs: number,
+  corrections: Corrections,
+  coarseMs: number,
+  correctedMs: number,
   elevationMaskDeg: number,
 ): SppResult {
   const got = sol.positionM;
@@ -654,7 +660,9 @@ function buildResult(
     residualRmsM,
     dop,
     distanceFromHeaderM,
-    computeMs,
+    computeMs: coarseMs + correctedMs,
+    coarseMs,
+    correctedMs,
     corrections,
     elevationMaskDeg,
     obsCount: data.observations.length,
@@ -662,23 +670,14 @@ function buildResult(
   };
 }
 
-// Solve the bundled epoch with a chosen correction configuration. Two-stage and
-// fully data-derived: a coarse no-atmosphere fix from the geocentre provides the
-// linearization seed, then the requested corrections are solved from that seed.
-// `corrections.ionosphere` engages the broadcast Klobuchar model; `troposphere`
-// engages Saastamoinen from the surface met. With no corrections the coarse fix
-// IS the result. `elevationMaskDeg` drops every observation whose satellite sits
+type CoarseSolve = ReturnType<BroadcastEphemeris["solveBroadcast"]>;
+
+// Stage 1 of every configuration at one mask: the coarse no-atmosphere fix from
+// the geocentre. `elevationMaskDeg` drops every observation whose satellite sits
 // below the mask before solving (0 = full sky), re-shaping the geometry the same
 // way a real receiver's cutoff would; satellites whose elevation was never
 // resolved are always kept so the mask never prunes on missing data.
-export function solveSpp(
-  data: SppData,
-  corrections: { ionosphere: boolean; troposphere: boolean } = {
-    ionosphere: false,
-    troposphere: false,
-  },
-  elevationMaskDeg = 0,
-): SppResult {
+function coarseStage(data: SppData, elevationMaskDeg: number) {
   const observations =
     elevationMaskDeg <= 0
       ? data.observations
@@ -695,21 +694,27 @@ export function solveSpp(
     met: data.met,
     withGeodetic: true,
   };
-
-  // Stage 1: coarse no-atmosphere fix from [0, 0, 0] (the geocentre).
   const t0 = performance.now();
   const coarse = data.nav.solveBroadcast({
     ...base,
     corrections: { ionosphere: false, troposphere: false },
     initialGuess: [0, 0, 0, 0],
   });
-  const coarseMs = performance.now() - t0;
+  return { base, coarse, coarseMs: performance.now() - t0 };
+}
 
+// Stage 2: re-solve with corrections, seeded by the coarse fix. The reported
+// compute time is both stages.
+function correctedStage(
+  data: SppData,
+  stage: { base: ReturnType<typeof coarseStage>["base"]; coarse: CoarseSolve; coarseMs: number },
+  corrections: Corrections,
+  elevationMaskDeg: number,
+): SppResult {
+  const { base, coarse, coarseMs } = stage;
   if (!corrections.ionosphere && !corrections.troposphere) {
-    return buildResult(data, coarse, corrections, coarseMs, elevationMaskDeg);
+    return buildResult(data, coarse, corrections, coarseMs, 0, elevationMaskDeg);
   }
-
-  // Stage 2: re-solve with corrections, seeded by the coarse fix.
   const seed: [number, number, number, number] = [
     coarse.positionM[0],
     coarse.positionM[1],
@@ -729,11 +734,33 @@ export function solveSpp(
         }
       : {}),
   };
-
   const t1 = performance.now();
   const sol = data.nav.solveBroadcast(request);
-  const fineMs = performance.now() - t1;
-  return buildResult(data, sol, corrections, fineMs, elevationMaskDeg);
+  return buildResult(data, sol, corrections, coarseMs, performance.now() - t1, elevationMaskDeg);
+}
+
+// Solve the bundled epoch with a chosen correction configuration. Two-stage and
+// fully data-derived: a coarse no-atmosphere fix from the geocentre provides the
+// linearization seed, then the requested corrections are solved from that seed.
+// `corrections.ionosphere` engages the broadcast Klobuchar model; `troposphere`
+// engages Saastamoinen from the surface met. With no corrections the coarse fix
+// IS the result.
+export function solveSpp(
+  data: SppData,
+  corrections: Corrections = { ionosphere: false, troposphere: false },
+  elevationMaskDeg = 0,
+): SppResult {
+  return correctedStage(data, coarseStage(data, elevationMaskDeg), corrections, elevationMaskDeg);
+}
+
+// All four correction configurations at one mask, sharing one coarse fix as
+// their seed. Each result equals `solveSpp` for its configuration; the coarse
+// stage simply runs once instead of four times.
+export function solveSppConfigs(data: SppData, elevationMaskDeg = 0): Record<CorrKey, SppResult> {
+  const stage = coarseStage(data, elevationMaskDeg);
+  const out = {} as Record<CorrKey, SppResult>;
+  for (const key of CORR_KEYS) out[key] = correctedStage(data, stage, corrFor(key), elevationMaskDeg);
+  return out;
 }
 
 // ---- RTK browser demo against bundled WTZR/WTZZ RINEX + SP3 ---------------

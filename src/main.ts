@@ -19,7 +19,7 @@ import {
   nowMicros,
   primeGroundTrack,
   loadSppData,
-  solveSpp,
+  solveSppConfigs,
   loadTecField,
   slantDelayM,
   subSolarLL,
@@ -60,6 +60,15 @@ import {
   type CapId,
 } from "./snippets";
 import { passTimingLabel } from "./pass-labels";
+import {
+  CORR_KEYS,
+  SolveCache,
+  compareSolves,
+  corrLabelFor,
+  fmtLen,
+  shiftNote,
+  type CorrKey,
+} from "./solve-compare";
 import {
   advanceTrackReplay,
   createTrackReplayState,
@@ -307,32 +316,27 @@ function updateTleFreshnessFoot(sources: LoadedTleSource[]): void {
 
 // SOLVE-panel interactive state: which atmosphere corrections are engaged in the
 // real WASM solve. Defaults to BOTH so the panel opens on the corrected fix.
-type CorrKey = "none" | "iono" | "tropo" | "both";
 let solveCorrKey: CorrKey = "both";
 let solveScatterPoints: SolveScatterPoint[] = [];
 let solveScatterTransition: SolveScatterTransition | null = null;
 let solveScatterRaf = 0;
 let lastSolveConfigResults: Record<CorrKey, SppResult> | null = null;
-function corrFor(k: CorrKey): { ionosphere: boolean; troposphere: boolean } {
-  return {
-    ionosphere: k === "iono" || k === "both",
-    troposphere: k === "tropo" || k === "both",
-  };
-}
-// Label derived from the correction set actually present in the rendered solve,
-// not the live toggle — so a stale or failed re-solve can never mislabel the data.
-function corrLabelFor(c: { ionosphere: boolean; troposphere: boolean }): string {
-  if (c.ionosphere && c.troposphere) return "+IONO+TROPO";
-  if (c.ionosphere) return "+IONO";
-  if (c.troposphere) return "+TROPO";
-  return "RAW";
-}
-// The active column's full label: correction set plus the elevation mask actually
-// applied to the rendered fix (not the live slider), so a stale re-solve can never
-// mislabel the data. Mask is shown only when it pruned the sky (> 0).
+// All four configurations per elevation mask, solved once and kept, so the
+// correction buttons and a return to an earlier mask show stored results.
+const solveCache = new SolveCache<SppData, Record<CorrKey, SppResult>>();
+// A column's full label: correction set plus the elevation mask actually applied
+// to that result (not the live slider), so a result shown while the slider moves
+// is never labelled with a mask it was not solved at.
 function activeLabelFor(r: SppResult): string {
-  const corr = corrLabelFor(r.corrections);
-  return r.elevationMaskDeg > 0 ? `${corr} · MASK ${r.elevationMaskDeg}°` : corr;
+  return `${corrLabelFor(r.corrections)} · MASK ${r.elevationMaskDeg}°`;
+}
+
+// Compute time of a result as measured when it was solved: both stages for a
+// corrected configuration, the coarse stage alone for RAW.
+function computeLabel(r: SppResult, digits = 1): string {
+  return r.correctedMs > 0
+    ? `${r.computeMs.toFixed(digits)} ms (coarse ${r.coarseMs.toFixed(digits)} + corrected ${r.correctedMs.toFixed(digits)})`
+    : `${r.computeMs.toFixed(digits)} ms (coarse only)`;
 }
 
 // Satellites whose elevation the engine could not resolve at reception. The
@@ -481,7 +485,6 @@ async function boot() {
 
   startLoop();
   runSolve(); // auto-run the first fix (also fills the hero readout)
-  startHeroSolveLoop(); // keep the hero readout ticking
   setObserver(37.7749, -122.4194); // a default observer so the skyplot is alive
 
   // The hero is at the top on load: pull the globe into the right stage now, so
@@ -886,50 +889,31 @@ function setObserver(lat: number, lon: number, recenter = false) {
 }
 
 // ---- SPP solve -------------------------------------------------------------
-// Re-run the real WASM solve with the panel's current correction set and
-// elevation mask, against a fixed RAW baseline (no corrections, full sky), so
-// every control change shows both the new fix and how it shifts from raw.
+// The panel compares RAW with the selected correction set, both at the selected
+// elevation mask. All four configurations at a mask are solved together (one
+// shared coarse seed) the first time that mask is used, then served from the
+// cache: the correction buttons never solve, and the slider solves only when it
+// is released at a mask not seen before.
 function runSolve() {
   if (!sppData) return;
+  const data = sppData;
+  const mask = maskDeg;
   requestAnimationFrame(() => {
     try {
-      const baseline = solveSpp(sppData!, { ionosphere: false, troposphere: false }, 0);
-      const configResults: Record<CorrKey, SppResult> = {
-        none: solveSpp(sppData!, corrFor("none"), maskDeg),
-        iono: solveSpp(sppData!, corrFor("iono"), maskDeg),
-        tropo: solveSpp(sppData!, corrFor("tropo"), maskDeg),
-        both: solveSpp(sppData!, corrFor("both"), maskDeg),
-      };
-      const active = configResults[solveCorrKey];
-      const dx = active.positionM[0] - baseline.positionM[0];
-      const dy = active.positionM[1] - baseline.positionM[1];
-      const dz = active.positionM[2] - baseline.positionM[2];
-      const dual: DualSolve = {
-        raw: baseline,
-        corrected: active,
-        deltaM: Math.hypot(dx, dy, dz),
-        deltaHeightM: active.geodetic.heightM - baseline.geodetic.heightM,
-      };
+      const configResults = solveCache.get(data, mask, () => solveSppConfigs(data, mask));
+      const dual = compareSolves(configResults.none, configResults[solveCorrKey]);
       lastDual = dual;
       lastSolveConfigResults = configResults;
       renderSolve(dual);
       // Refresh only the overlay's results (not its relocated controls), so a
-      // re-solve triggered by dragging the overlay's mask slider never rebuilds
-      // and interrupts that very slider.
+      // re-solve triggered by the overlay's mask slider never rebuilds and
+      // interrupts that very slider.
       if (overlayPanel === "solve") refreshSolveOverlay();
     } catch (e) {
       showError("SPP solve failed", e);
       $("solve-headline").innerHTML = '<span class="err">solve failed: see console</span>';
     }
   });
-}
-
-function fmtLen(m: number): string {
-  const a = Math.abs(m);
-  if (a < 1e-6) return `${(m * 1e9).toFixed(2)} nm`;
-  if (a < 1e-3) return `${(m * 1e6).toFixed(2)} µm`;
-  if (a < 1) return `${(m * 1e3).toFixed(3)} mm`;
-  return `${m.toFixed(3)} m`;
 }
 
 function renderSolve(dual: DualSolve) {
@@ -941,7 +925,7 @@ function renderSolve(dual: DualSolve) {
 
   $("solve-headline").innerHTML =
     `<span class="big">${c.usedSats.length} SATELLITES <span class="arrow">→</span> ${fmtLen(c.distanceFromHeaderM)} 3D FROM RINEX HEADER POSITION</span>` +
-    `<span class="sub">${cfg} · SOLVE ${c.computeMs.toFixed(1)} ms · SERVER COMPUTE 0 · NETWORK CALLS AFTER LOAD ${netCallsSinceLoad()}</span>`;
+    `<span class="sub">${cfg} · SOLVE ${computeLabel(c)}, MEASURED WHEN FIRST SOLVED · SERVER COMPUTE 0 · NETWORK CALLS AFTER LOAD ${netCallsSinceLoad()}</span>`;
 
   const hemiLat = g.latDeg >= 0 ? "N" : "S";
   const hemiLon = g.lonDeg >= 0 ? "E" : "W";
@@ -961,10 +945,10 @@ function renderSolve(dual: DualSolve) {
     ["SATS USED", `${r.usedSats.length}`, `${c.usedSats.length}`],
     ["HEIGHT", `${r.geodetic.heightM.toFixed(2)} m`, `${c.geodetic.heightM.toFixed(2)} m`],
     ["RESID RMS", fmtLen(r.residualRmsM), fmtLen(c.residualRmsM)],
-    ["COMPUTE", `${r.computeMs.toFixed(2)} ms`, `${c.computeMs.toFixed(2)} ms`],
+    ["COMPUTE · BOTH STAGES", `${r.computeMs.toFixed(2)} ms`, `${c.computeMs.toFixed(2)} ms`],
   ];
   $("solve-compare").innerHTML =
-    `<div class="cmp-row cmp-head"><span class="k"></span><span class="v">RAW</span><span class="v amber">${cfg}</span></div>` +
+    `<div class="cmp-row cmp-head"><span class="k"></span><span class="v">${activeLabelFor(r)}</span><span class="v amber">${cfg}</span></div>` +
     compRows
       .map(
         ([k, a, b]) =>
@@ -972,18 +956,11 @@ function renderSolve(dual: DualSolve) {
       )
       .join("");
 
-  $("compare-note").innerHTML = solveNote(dual);
+  $("compare-note").innerHTML = shiftNote(dual);
 
   updateSolveScatter();
   updateHeroReadout(dual.corrected);
   updateNetPill();
-}
-
-function configLabel(key: CorrKey): string {
-  if (key === "none") return "RAW";
-  if (key === "iono") return "+IONO";
-  if (key === "tropo") return "+TROPO";
-  return "+IONO+TROPO";
 }
 
 function tuple3(values: ArrayLike<number>): [number, number, number] {
@@ -999,11 +976,10 @@ function solveScatterColor(key: SolveScatterKey): string {
 
 function updateSolveScatter(): void {
   if (!sppData || !lastSolveConfigResults) return;
-  const keys: CorrKey[] = ["none", "iono", "tropo", "both"];
   const targets = buildSolveScatterPoints(
-    keys.map((key) => ({
+    CORR_KEYS.map((key) => ({
       key,
-      label: configLabel(key),
+      label: corrLabelFor(lastSolveConfigResults![key].corrections),
       positionM: tuple3(lastSolveConfigResults![key].positionM),
     })),
     solveCorrKey,
@@ -1148,34 +1124,6 @@ function updateSolveScatterKeys(points: SolveScatterPoint[]): void {
   }
 }
 
-// Plain-language read of what the active config did relative to the RAW
-// baseline, measured against the RINEX header position.
-function solveNote(dual: DualSolve): string {
-  const r = dual.raw;
-  const c = dual.corrected;
-  const corr = c.corrections;
-  const anyCorr = corr.ionosphere || corr.troposphere;
-  if (!anyCorr) {
-    return (
-      `RAW broadcast SPP — no atmosphere model — lands <b>${fmtLen(r.distanceFromHeaderM)}</b> (3D) from ` +
-      `the RINEX header position; the uncorrected ionosphere is the dominant error. ` +
-      `Engage IONO + TROPO to re-solve and watch the real fix tighten.`
-    );
-  }
-  const which =
-    corr.ionosphere && corr.troposphere
-      ? "ionosphere (Klobuchar) + troposphere (Saastamoinen)"
-      : corr.ionosphere
-        ? "ionosphere (Klobuchar)"
-        : "troposphere (Saastamoinen)";
-  const vert = dual.deltaHeightM;
-  return (
-    `Modeling the L1 ${which} path delay shifts the real fix <b>${dual.deltaM.toFixed(2)} m</b> ` +
-    `(vertical ${vert >= 0 ? "+" : "−"}${Math.abs(vert).toFixed(2)} m), pulling it from ` +
-    `<b>${fmtLen(r.distanceFromHeaderM)}</b> to <b>${fmtLen(c.distanceFromHeaderM)}</b> (3D) of the RINEX header position.`
-  );
-}
-
 function updateNetPill() {
   const n = netCallsSinceLoad();
   for (const id of [
@@ -1195,12 +1143,12 @@ function updateNetPill() {
   }
 }
 
-// ---- hero live readout -----------------------------------------------------
-// The right-hand stage proves the engine is executing now: a real SPP fix of one
-// recorded multi-GNSS epoch from IGS station ABMF (Guadeloupe), re-solved on an
-// interval, with its compute time, server count, satellites used, and the 3D
-// distance from the RINEX header position. Same WASM core as the deeper
-// live section below.
+// ---- hero readout ----------------------------------------------------------
+// The right-hand stage shows the SOLVE panel's selected result: a real SPP fix
+// of one recorded multi-GNSS epoch from IGS station ABMF (Guadeloupe), computed
+// in this tab, with its configuration, mask, compute time, satellites used and
+// the 3D distance from the RINEX header position. It changes only when the
+// panel's selection does; nothing solves on a timer.
 // Prepend each constellation name with a dot in the same hue used to render its
 // orbits on the globe, sourced from the shared colors.ts palette.
 function constellationsWithDots(list: string): string {
@@ -1229,57 +1177,20 @@ function updateHeroReadout(fix: SppResult) {
   const hemiLon = g.lonDeg >= 0 ? "E" : "W";
   const ms = fix.computeMs.toFixed(1);
   el.innerHTML =
-    `<div class="hr-label">LIVE SPP SOLVE · IGS STATION ABMF (GUADELOUPE) · IN-BROWSER</div>` +
+    `<div class="hr-label">SPP SOLVE IN THIS TAB · RECORDED IGS ABMF EPOCH (GUADELOUPE) · ${activeLabelFor(fix)}</div>` +
     `<div class="hr-pos">` +
     `<span class="hr-coord">${Math.abs(g.latDeg).toFixed(6)}° ${hemiLat}</span>` +
     `<span class="hr-coord">${Math.abs(g.lonDeg).toFixed(6)}° ${hemiLon}</span>` +
     `</div>` +
     `<div class="hr-truth">3D distance from RINEX header position · <b>${fmtLen(fix.distanceFromHeaderM)}</b></div>` +
     `<div class="hr-stats">` +
-    `<span><i>compute</i><b>${ms} ms</b></span>` +
+    `<span title="${computeLabel(fix, 2)}, measured when first solved"><i>compute</i><b>${ms} ms</b></span>` +
     `<span><i>servers</i><b>0</b></span>` +
     `<span><i>sats used</i><b>${fix.usedCount}</b></span>` +
     `<span><i>pseudoranges</i><b>${fix.obsCount}</b></span>` +
     `</div>` +
     `<div class="hr-sats">solving real recorded ${constellationsWithDots(sppData?.provenance.constellations ?? "")} pseudoranges</div>` +
     `<div class="hr-hint">drag to orbit · click the globe to drop an observer</div>`;
-}
-
-// Keep the hero readout visibly alive: re-run the real corrected solve on an
-// interval so the compute time ticks. Cheap and never touches the network. It
-// stays independent of the SOLVE panel's controls, so the panel's chosen config
-// (held in lastDual for the overlay) is not clobbered by this loop.
-function startHeroSolveLoop() {
-  let timer = 0;
-  const tick = () => {
-    if (document.hidden) return;
-    if (!sppData) return;
-    try {
-      const fix = solveSpp(sppData, { ionosphere: true, troposphere: true });
-      updateHeroReadout(fix);
-      updateNetPill();
-    } catch {
-      /* keep the last good readout */
-    }
-  };
-  const start = () => {
-    if (timer || document.hidden) return;
-    timer = window.setInterval(tick, 2300);
-  };
-  const stop = () => {
-    if (!timer) return;
-    window.clearInterval(timer);
-    timer = 0;
-  };
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) {
-      stop();
-    } else {
-      tick();
-      start();
-    }
-  });
-  start();
 }
 
 // ---- TRACK CLEANUP: real phone drive + WASM TrackFilter --------------------
@@ -2435,7 +2346,7 @@ function openOverlay(panel: string) {
   document.body.classList.add("overlay-open");
   if (panel === "globe") document.body.classList.add("globe-focus");
   const titles: Record<string, string> = {
-    solve: "SOLVE · RAW VS ACTIVE CONFIG · DOP · RESIDUALS",
+    solve: "SOLVE · RAW VS SELECTED CONFIG AT ONE MASK · DOP · RESIDUALS",
     sky: "OBSERVER SKYPLOT · PER-SATELLITE AZ / EL / RANGE",
     globe: "LIVE CONSTELLATION · VALIDATED FRAME PIPELINE",
     tec: "IONEX · GLOBAL VERTICAL TEC · SLANT DELAY",
@@ -2481,14 +2392,14 @@ function closeOverlay() {
 // Shell builder, run once when the solve panel is maximized: lay out a controls
 // slot + a results slot, then MOVE the live, already-wired solve controls
 // (correction set, elevation mask) into the overlay so the expanded view can
-// reconfigure and re-run the real WASM fix exactly like the inline panel. Each
-// control change re-solves on its own; the detailed tables refresh separately
-// via refreshSolveOverlay so a re-solve never rebuilds (and so never interrupts
+// reconfigure the real WASM fix exactly like the inline panel. Each control
+// change updates the shared solve state; the detailed tables refresh separately
+// via refreshSolveOverlay so an update never rebuilds (and so never interrupts
 // a mask-slider drag) the relocated controls.
 function renderSolveOverlay() {
   const body = $("overlay-body");
   body.innerHTML = `
-    <div class="ov-sub">CONFIGURE THE SOLVE · each change re-runs the real WASM fix</div>
+    <div class="ov-sub">CONFIGURE THE SOLVE · each mask is solved once in this tab; correction sets select from those results</div>
     <div class="ov-solve-controls" id="ov-solve-controls"></div>
     <div id="ov-solve-results"></div>`;
   const slot = $("ov-solve-controls");
@@ -2515,8 +2426,11 @@ function refreshSolveOverlay() {
     ["HEIGHT", `${r.geodetic.heightM.toFixed(2)} m`, `${c.geodetic.heightM.toFixed(2)} m`],
     ["RX CLOCK", `${(r.rxClockS * 1e3).toFixed(5)} ms`, `${(c.rxClockS * 1e3).toFixed(5)} ms`],
     ["RESID RMS", fmtLen(r.residualRmsM), fmtLen(c.residualRmsM)],
-    ["COMPUTE", `${r.computeMs.toFixed(3)} ms`, `${c.computeMs.toFixed(3)} ms`],
+    ["COARSE STAGE", `${r.coarseMs.toFixed(3)} ms`, `${c.coarseMs.toFixed(3)} ms`],
+    ["CORRECTED STAGE", "·", c.correctedMs > 0 ? `${c.correctedMs.toFixed(3)} ms` : "·"],
+    ["COMPUTE · BOTH STAGES", `${r.computeMs.toFixed(3)} ms`, `${c.computeMs.toFixed(3)} ms`],
   ];
+  const rawCfg = activeLabelFor(r);
 
   const cfg = activeLabelFor(c);
   // Dilution of precision straight from each solve's converged geometry. "·"
@@ -2542,15 +2456,11 @@ function refreshSolveOverlay() {
     )
     .join("");
 
-  const deltaNote =
-    lastDual.corrected.corrections.ionosphere || lastDual.corrected.corrections.troposphere
-      ? `Δ <b>${lastDual.deltaM.toFixed(2)} m</b> position shift = modeled L1 ionosphere (Klobuchar) and/or troposphere (Saastamoinen) path delay. `
-      : `No corrections engaged, so the fix is the raw broadcast SPP. `;
 
   body.innerHTML = `
     <div class="hero-headline solve-headline">
       <span class="big">${c.usedSats.length} SATELLITES <span class="arrow">→</span> ${fmtLen(c.distanceFromHeaderM)} 3D FROM RINEX HEADER POSITION</span>
-      <span class="sub">${cfg} · SOLVE ${c.computeMs.toFixed(1)} ms · SERVER COMPUTE 0 · NETWORK CALLS AFTER LOAD ${netCallsSinceLoad()}</span>
+      <span class="sub">${cfg} · SOLVE ${computeLabel(c)}, MEASURED WHEN FIRST SOLVED · SERVER COMPUTE 0 · NETWORK CALLS AFTER LOAD ${netCallsSinceLoad()}</span>
     </div>
     <div class="trace">
       <span class="tr-node">RINEX OBS + BROADCAST NAV</span><span class="tr-arrow">→</span><span class="tr-node engine">solveBroadcast() · Rust→WASM</span><span class="tr-arrow">→</span><span class="tr-node">ECEF → LLH</span>
@@ -2566,17 +2476,17 @@ function refreshSolveOverlay() {
     </div>
     <div class="ov-cols">
       <div class="ov-col">
-        <div class="ov-sub">RAW VS ${cfg} · same ${p.obsCount}-observation epoch</div>
+        <div class="ov-sub">${rawCfg} VS ${cfg} · same ${p.obsCount}-observation epoch, same mask</div>
         <table class="ov-table">
-          <thead><tr><th></th><th>RAW</th><th class="amber">${cfg}</th></tr></thead>
+          <thead><tr><th></th><th>${rawCfg}</th><th class="amber">${cfg}</th></tr></thead>
           <tbody>${cmp.map(([k, a, b]) => `<tr><td>${k}</td><td>${a}</td><td>${b}</td></tr>`).join("")}</tbody>
         </table>
-        <div class="ov-note">${deltaNote}The ${cfg} fix lands <b>${fmtLen(c.distanceFromHeaderM)}</b> (3D) from the RINEX header position (APPROX POSITION XYZ).</div>
+        <div class="ov-note">${shiftNote(lastDual)} The header position is the file's APPROX POSITION XYZ.</div>
       </div>
       <div class="ov-col">
         <div class="ov-sub">DILUTION OF PRECISION</div>
         <table class="ov-table">
-          <thead><tr><th></th><th>RAW</th><th class="amber">${cfg}</th></tr></thead>
+          <thead><tr><th></th><th>${rawCfg}</th><th class="amber">${cfg}</th></tr></thead>
           <tbody>${dopRows.map(([k, a, b]) => `<tr><td>${k}</td><td>${a}</td><td>${b}</td></tr>`).join("")}</tbody>
         </table>
         <div class="ov-sub">POST-FIT RESIDUALS</div>
@@ -3030,7 +2940,8 @@ function setupLabPrefill(): void {
 
 // ---- wiring ----------------------------------------------------------------
 function wire() {
-  // CORRECTION segmented control: pick the atmosphere model set, then re-solve.
+  // CORRECTION segmented control: pick the atmosphere model set; the result
+  // comes from the per-mask cache.
   document.querySelectorAll<HTMLButtonElement>("#solve-corr .seg-btn").forEach((b) => {
     b.addEventListener("click", () => {
       solveCorrKey = (b.dataset.corr as CorrKey) ?? "none";
@@ -3042,8 +2953,10 @@ function wire() {
   });
 
   // ELEVATION MASK slider: drives the skyplot (mask ring + "ABOVE MASK" count)
-  // and the SPP solve (drops below-mask satellites from the active fix). The
-  // value label updates as you drag; the solve re-runs on release-grade input.
+  // and the SPP solve (drops below-mask satellites from both compared fixes).
+  // The value label and the sky ring follow the drag; the solve runs once on
+  // release (the `change` event, which keyboard steps also fire), and a mask
+  // solved before comes from the cache.
   const maskSlider = $("solve-mask") as HTMLInputElement;
   const maskVal = $("mask-val");
   maskDeg = Number(maskSlider.value) || DEFAULT_MASK;
@@ -3056,7 +2969,12 @@ function wire() {
     skyPanel?.setMask(maskDeg);
     ovSky?.setMask(maskDeg);
     if (visible.length) renderVisible(visible);
-    // Solve: re-run the real WASM fix at the new mask (mirrors the CORRECTION path).
+    if (lastDual && lastDual.raw.elevationMaskDeg !== maskDeg) {
+      $("solve-used").textContent = `release to solve at ${maskDeg}° · showing ${lastDual.raw.elevationMaskDeg}°`;
+    }
+  });
+  maskSlider.addEventListener("change", () => {
+    maskDeg = Number(maskSlider.value);
     runSolve();
   });
 

@@ -15,6 +15,7 @@
     "src/solve-scatter.ts",
     "src/rtk-panel.ts",
     "src/reception-time.ts",
+    "src/solve-compare.ts",
     "tests/**/*.ts"
   ]
 }
