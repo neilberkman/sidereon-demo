@@ -8,6 +8,9 @@
 // cases the failing file is held while a panel that needs it is expanded, and
 // the expanded panel must then state the failure: the skyplot for the element
 // sets, the solve (with its mask slider disabled) for the observation file.
+// A fourth case holds the element-set refresh manifest: the globe must still
+// come up from the element sets, with the footer's retrieval line loading until
+// the manifest arrives.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
@@ -173,4 +176,30 @@ await check(
   },
 );
 failObs();
+let releaseManifest = () => {};
+const manifestHeld = new Promise((resolve) => (releaseManifest = resolve));
+await check(
+  "refresh manifest held",
+  (page) =>
+    page.route("**/data/tle-refresh.json", async (route) => {
+      await manifestHeld;
+      await route.continue().catch(() => {});
+    }),
+  async (page) => {
+    await page.waitForFunction(() => document.getElementById("globe-host")?.classList.contains("ready"), undefined, {
+      timeout: 60000,
+    });
+    const footBeforeManifest = await textOf(page, "#legend-foot");
+    assert.match(footBeforeManifest, /^TLE · SOURCE AND REFRESH TIME LOADING[1-9]\d* RECORDS · EPOCHS /);
+    releaseManifest();
+    await page.waitForFunction(
+      () => / · REFRESHED \d{4}-\d\d-\d\d \d\d:\d\d UTC/.test(document.getElementById("legend-foot")?.textContent ?? ""),
+      undefined,
+      { timeout: 30000 },
+    );
+    const foot = await textOf(page, "#legend-foot");
+    return { footBeforeManifest, foot, attitude: await attitudeResult(page) };
+  },
+);
+releaseManifest();
 console.log("verify-attitude-inputs: pass");

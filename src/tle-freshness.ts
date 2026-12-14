@@ -122,9 +122,13 @@ export interface FreshnessSummary {
   detail: string; // per-group breakdown for a tooltip
 }
 
-export function summarizeFreshness(manifest: RefreshManifest, groups: TleGroupAge[]): FreshnessSummary {
-  const refreshed = manifest.refreshedAt ? utcMinute(manifest.refreshedAt) : "unknown";
-  const retrieval = `TLE · SOURCE ${manifest.source.toUpperCase()} · REFRESHED ${refreshed}`;
+// `manifest` is null while its request is still out: the record epochs are
+// summarized at once and retrieval reads as loading until it arrives.
+export function summarizeFreshness(manifest: RefreshManifest | null, groups: TleGroupAge[]): FreshnessSummary {
+  const refreshed = manifest?.refreshedAt ? utcMinute(manifest.refreshedAt) : "unknown";
+  const retrieval = manifest
+    ? `TLE · SOURCE ${manifest.source.toUpperCase()} · REFRESHED ${refreshed}`
+    : "TLE · SOURCE AND REFRESH TIME LOADING";
 
   const records = groups.reduce((n, g) => n + g.records, 0);
   const skipped = groups.reduce((n, g) => n + g.skipped, 0);
@@ -144,11 +148,11 @@ export function summarizeFreshness(manifest: RefreshManifest, groups: TleGroupAg
 
   const detail = groups
     .map((g) => {
-      const fetched = manifest.fetched[g.group];
+      const fetched = manifest?.fetched[g.group];
       const span = g.oldest && g.newest ? `epochs ${utcMinute(g.oldest)} to ${utcMinute(g.newest)}` : "no readable epoch";
       return (
         `${g.label}: ${g.records} records, ${span}, ${g.staleCount} at least ${STALE_DAYS} days old` +
-        `${g.skipped ? `, ${g.skipped} skipped` : ""}; retrieved ${fetched ? utcMinute(fetched) : "unknown"}`
+        `${g.skipped ? `, ${g.skipped} skipped` : ""}; retrieved ${fetched ? utcMinute(fetched) : manifest ? "unknown" : "loading"}`
       );
     })
     .join("\n");
