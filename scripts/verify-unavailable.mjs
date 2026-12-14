@@ -3,6 +3,8 @@
 // engine's WebAssembly binary answers 404. In each, the track and RTK panels
 // must show their failure, and still show it after a window resize, after
 // scrolling away and back, and after moving the track speed slider.
+// Then the TEC panel, expanded while its IONEX file is held: the expanded view
+// must show the map once the file arrives, and the failure if it answers 404.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
@@ -75,4 +77,43 @@ await check(
   ["**/*.wasm"],
   { track: /^WebAssembly engine unavailable: /, rtk: /^WebAssembly engine unavailable: / },
 );
+
+async function checkTecOverlay(name, answer, expected) {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+  let release = () => {};
+  const held = new Promise((resolve) => (release = resolve));
+  const seen = {};
+  try {
+    await page.route("**/data/global.ionex", async (route) => {
+      await held;
+      await answer(route).catch(() => {});
+    });
+    await page.goto(BASE, { waitUntil: "load" });
+    await page.waitForFunction(() => window.__SIDEREON_READY === true, undefined, { timeout: 30000 });
+    await page.locator("#tec-panel").scrollIntoViewIfNeeded();
+    await page.getByRole("button", { name: "Expand TEC map" }).click();
+    seen.loading = (await page.locator("#ov-tec-stats").textContent())?.trim() ?? "";
+    release();
+    await page.waitForFunction(
+      () => /ready|unavailable/.test(document.getElementById("tec-stats")?.textContent ?? ""),
+      undefined,
+      { timeout: 60000 },
+    );
+    seen.inline = (await page.locator("#tec-stats").textContent())?.trim() ?? "";
+    seen.expanded = (await page.locator("#ov-tec-stats").textContent())?.trim() ?? "";
+    assert.equal(seen.loading, "Loading the IONEX map…", `${name}: expanded TEC while the file loads`);
+    assert.match(seen.expanded, expected, `${name}: expanded TEC after the file settled`);
+    console.log(JSON.stringify({ case: name, ...seen }));
+  } catch (e) {
+    console.log(JSON.stringify({ case: name, ...seen }));
+    throw e;
+  } finally {
+    release();
+    await browser.close();
+  }
+}
+
+await checkTecOverlay("IONEX arrives", (route) => route.continue(), /^\d+\.\d–\d+\.\d TECU\d{4}-\d\d-\d\d \d\d:\d\dZ$/);
+await checkTecOverlay("IONEX 404", notFound, /^IONEX data unavailable: fetch \/data\/global\.ionex -> 404/);
 console.log("verify-unavailable: pass");

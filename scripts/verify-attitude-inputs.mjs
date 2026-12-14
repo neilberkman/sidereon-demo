@@ -4,7 +4,10 @@
 // drawn; the ABMF observation file answers 404. In each, the panel must draw
 // G09, the navigation file must be requested once, and the page must raise no
 // uncaught error. The first two cases also check the sub-solar readout and
-// the expanded constellation status before a globe exists.
+// the expanded constellation status before a globe exists. In the two 404
+// cases the failing file is held while a panel that needs it is expanded, and
+// the expanded panel must then state the failure: the skyplot for the element
+// sets, the solve (with its mask slider disabled) for the observation file.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 
@@ -46,6 +49,8 @@ async function setSubSolar(page, on) {
   return (await page.locator("#term-readout").textContent())?.trim() ?? "";
 }
 
+const textOf = async (page, selector) => (await page.locator(selector).textContent())?.trim() ?? "";
+
 const globeReady = (page) =>
   page.evaluate(() => document.getElementById("globe-host")?.classList.contains("ready") ?? false);
 
@@ -76,11 +81,22 @@ async function check(name, routes, body) {
   }
 }
 
+let failSets = () => {};
+const setsFailing = new Promise((resolve) => (failSets = resolve));
 await check(
   "element sets 404",
-  (page) => page.route("**/data/*.tle", notFound),
+  (page) =>
+    page.route("**/data/*.tle", async (route) => {
+      await setsFailing;
+      await notFound(route).catch(() => {});
+    }),
   async (page) => {
+    await page.getByRole("button", { name: "Expand skyplot" }).click();
+    failSets();
     await page.waitForFunction(() => window.__SIDEREON_READY === true, undefined, { timeout: 30000 });
+    const skyObserver = await textOf(page, "#ov-obs-coords");
+    assert.match(skyObserver, /^observer unavailable: element sets unavailable: /, "expanded skyplot after the failure");
+    await page.locator("#overlay-close").click();
     assert.equal(await globeReady(page), false);
     const subSolarOn = await setSubSolar(page, true);
     assert.match(subSolarOn, subSolarCoordinates, "sub-solar coordinates with element sets unavailable");
@@ -91,9 +107,10 @@ await check(
     assert.equal(globeStatus, "element sets unavailable: no element-set file loaded");
     assert.equal(await page.locator(".ov-globe .ov-prov").isVisible(), false);
     await page.locator("#overlay-close").click();
-    return { subSolarOn, subSolarOff, globeStatus, attitude: await attitudeResult(page) };
+    return { skyObserver, subSolarOn, subSolarOff, globeStatus, attitude: await attitudeResult(page) };
   },
 );
+failSets();
 
 let release = () => {};
 const held = new Promise((resolve) => (release = resolve));
@@ -130,14 +147,30 @@ await check(
 );
 release();
 
+let failObs = () => {};
+const obsFailing = new Promise((resolve) => (failObs = resolve));
 await check(
   "observation file 404",
-  (page) => page.route("**/data/abmf_obs.rnx", notFound),
+  (page) =>
+    page.route("**/data/abmf_obs.rnx", async (route) => {
+      await obsFailing;
+      await notFound(route).catch(() => {});
+    }),
   async (page) => {
+    await page.getByRole("button", { name: "Expand solve panel" }).click();
+    const solveOverlayLoading = await textOf(page, "#ov-solve-results");
+    assert.equal(solveOverlayLoading, "Loading the ABMF recording…");
+    failObs();
     await page.waitForFunction(() => window.__SIDEREON_READY === true, undefined, { timeout: 30000 });
-    const solve = (await page.locator("#solve-headline").textContent())?.trim() ?? "";
+    const solveOverlay = await textOf(page, "#ov-solve-results");
+    assert.match(solveOverlay, /^ABMF recording unavailable: .*abmf_obs\.rnx -> 404/, "expanded solve after the failure");
+    const maskDisabled = await page.locator("#solve-mask").isDisabled();
+    assert.equal(maskDisabled, true, "mask slider after the recording failed");
+    await page.locator("#overlay-close").click();
+    const solve = await textOf(page, "#solve-headline");
     assert.match(solve, /abmf_obs\.rnx -> 404/);
-    return { solve, attitude: await attitudeResult(page) };
+    return { solveOverlayLoading, solveOverlay, maskDisabled, solve, attitude: await attitudeResult(page) };
   },
 );
+failObs();
 console.log("verify-attitude-inputs: pass");

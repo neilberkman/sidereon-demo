@@ -153,6 +153,7 @@ function markExhibit(exhibit: Exhibit, state: "ready" | "failed", failure?: stri
   exhibitState.set(exhibit, state);
   if (failure !== undefined) exhibitFailure.set(exhibit, failure);
   updateNetPill();
+  refreshOverlayFor(exhibit);
 }
 function exhibitAwaiting(exhibit: Exhibit, pending: string): string {
   return awaitingText(exhibitState.get(exhibit), exhibitFailure.get(exhibit), pending);
@@ -419,7 +420,6 @@ async function startSolve(load: Promise<SppData>): Promise<void> {
 }
 
 function solveUnavailable(msg: string): void {
-  markExhibit("solve", "failed");
   const text = document.createElement("span");
   text.className = "err";
   text.textContent = msg;
@@ -432,6 +432,8 @@ function solveUnavailable(msg: string): void {
     hero.replaceChildren(hero.querySelector(".hr-label") ?? "", line);
   }
   document.querySelectorAll<HTMLButtonElement>("#solve-corr .seg-btn").forEach((b) => (b.disabled = true));
+  ($("solve-mask") as HTMLInputElement).disabled = true;
+  markExhibit("solve", "failed", msg);
 }
 
 // Element sets, workers and the globe. The four groups are fetched together and
@@ -512,7 +514,6 @@ async function startConstellation(): Promise<void> {
         .__sidereonPerf = { setObserver: (lat, lon) => setObserver(lat, lon, true) };
     }
     markExhibit("constellation", "ready");
-    refreshGlobeOverlay();
     onIdle(() => globe.buildOrbitRings(nowMicros(new Date())), 1800);
   } catch (e) {
     showError("constellation unavailable", e);
@@ -521,7 +522,6 @@ async function startConstellation(): Promise<void> {
 }
 
 function constellationUnavailable(msg: string): void {
-  markExhibit("constellation", "failed", msg);
   const muted = (text: string) => {
     const d = document.createElement("div");
     d.className = "muted";
@@ -539,7 +539,7 @@ function constellationUnavailable(msg: string): void {
   for (const id of ["coverage-mask", "conj-a", "conj-window", "iod-sat", "iod-step"]) {
     ($(id) as HTMLInputElement | HTMLSelectElement).disabled = true;
   }
-  refreshGlobeOverlay();
+  markExhibit("constellation", "failed", msg);
 }
 
 // Panels whose data files are loaded the first time the panel comes within
@@ -607,9 +607,9 @@ function rtkUnavailable(msg: string): void {
 }
 
 function tecUnavailable(msg: string): void {
-  markExhibit("tec", "failed");
   $("tec-stats").textContent = msg;
   ($("tec-toggle") as HTMLInputElement).disabled = true;
+  markExhibit("tec", "failed", msg);
 }
 
 function buildLegend(missing: string[] = []) {
@@ -2407,6 +2407,23 @@ function buildFooterInstall() {
 // ===========================================================================
 let overlayPanel: string | null = null;
 
+// An expanded panel follows its exhibit's load state like the inline panel:
+// when the exhibit's inputs arrive or fail, an open overlay showing it redraws
+// once. Nothing redraws otherwise.
+const OVERLAY_EXHIBIT: Record<string, Exhibit> = {
+  solve: "solve",
+  sky: "constellation",
+  globe: "constellation",
+  tec: "tec",
+};
+function refreshOverlayFor(exhibit: Exhibit): void {
+  if (!overlayPanel || OVERLAY_EXHIBIT[overlayPanel] !== exhibit) return;
+  if (overlayPanel === "solve") refreshSolveOverlay();
+  else if (overlayPanel === "sky") renderSkyOverlayTable();
+  else if (overlayPanel === "globe") refreshGlobeOverlay();
+  else if (overlayPanel === "tec") refreshTecOverlay();
+}
+
 // Several inline panels carry live, already-wired controls: the solve
 // correction set + elevation mask + run button, the day/night terminator
 // toggle, and the TEC layer toggle. When a panel is maximized we MOVE those
@@ -2501,7 +2518,10 @@ function refreshSolveOverlay() {
   const body = document.getElementById("ov-solve-results");
   if (!body) return;
   if (!lastDual || !sppData) {
-    body.innerHTML = '<div class="muted">no solve yet</div>';
+    const note = document.createElement("div");
+    note.className = exhibitState.get("solve") === "failed" ? "err" : "muted";
+    note.textContent = exhibitAwaiting("solve", sppData ? "solving…" : "Loading the ABMF recording…");
+    body.replaceChildren(note);
     return;
   }
   const r = lastDual.raw;
@@ -2683,8 +2703,13 @@ function renderTecOverlay() {
   // Carry the live TEC-layer toggle into the overlay so the expanded panel keeps
   // the control the inline panel head has (drives the globe's VTEC overlay).
   relocate(document.querySelector<HTMLElement>("#tec-panel .panel-head label.toggle"), $("ov-tec-controls"));
+  refreshTecOverlay();
+}
+
+function refreshTecOverlay(): void {
+  if (!document.getElementById("ov-tec-stats")) return;
   if (!tecField) {
-    $("ov-tec-stats").textContent = "IONEX not loaded";
+    $("ov-tec-stats").textContent = exhibitAwaiting("tec", "Loading the IONEX map…");
     return;
   }
   drawTecMap(tecField, $("ov-tec-map") as HTMLCanvasElement, $("ov-tec-scale"));
