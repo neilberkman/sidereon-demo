@@ -351,8 +351,12 @@ const api = {
     attitudeNav = nav;
   },
 
-  attitudeDay(satellite: string) {
+  // The attitude panel can ask before the element sets arrive, or when they
+  // never do, so this path starts the engine itself rather than relying on
+  // `init`.
+  async attitudeDay(satellite: string) {
     if (!attitudeNav) throw new Error("Broadcast navigation data unavailable.");
+    await initEngine();
     return sampleAttitudeDay(attitudeNav, satellite);
   },
 

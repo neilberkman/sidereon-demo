@@ -70,12 +70,21 @@ export interface Sat {
   tle: Tle;
 }
 
-let ready = false;
+let engineStart: Promise<void> | null = null;
 
-export async function initEngine(): Promise<void> {
-  if (ready) return;
-  await init();
-  ready = true;
+// One instantiation per thread, however many callers ask at once: two
+// overlapping starts would each instantiate the module, and the second would
+// replace the memory the first caller's handles live in. A failed start is
+// forgotten so a later call can try again.
+export function initEngine(): Promise<void> {
+  engineStart ??= init().then(
+    () => undefined,
+    (e: unknown) => {
+      engineStart = null;
+      throw e;
+    },
+  );
+  return engineStart;
 }
 
 // One TLE file is a sequence of (name, line1, line2) triples. A few CelesTrak
@@ -404,7 +413,6 @@ export interface SppProvenance {
 }
 
 export interface SppData {
-  navBytes: Uint8Array;
   nav: BroadcastEphemeris;
   observations: { satelliteId: string; pseudorangeM: number }[];
   glonassChannels: [number, number][];
@@ -455,13 +463,29 @@ const CONSTELLATION_NAME: Record<string, string> = {
   J: "QZSS",
 };
 
-export async function loadSppData(): Promise<SppData> {
-  const obsBuf = await (await okFetch("/data/abmf_obs.rnx")).arrayBuffer();
-  const navBuf = await (await okFetch("/data/abmf_nav.rnx")).arrayBuffer();
+// The ABMF observation and broadcast navigation files, requested together and
+// each once. The solve reads both; the attitude panel reads only the
+// navigation file, so a missing observation file does not hold it up. Each
+// reader reports its own failure, so neither promise counts as unhandled.
+export interface AbmfFiles {
+  obs: Promise<ArrayBuffer>;
+  nav: Promise<ArrayBuffer>;
+}
 
-  const obs = parseRinexObs(new Uint8Array(obsBuf as ArrayBuffer));
-  const navBytes = new Uint8Array(navBuf);
-  const nav = parseRinexNav(navBytes);
+export function fetchAbmfFiles(): AbmfFiles {
+  const bytes = (url: string) => okFetch(url).then((r) => r.arrayBuffer());
+  const files = { obs: bytes("/data/abmf_obs.rnx"), nav: bytes("/data/abmf_nav.rnx") };
+  files.obs.catch(() => {});
+  files.nav.catch(() => {});
+  return files;
+}
+
+export async function loadSppData(files: AbmfFiles = fetchAbmfFiles()): Promise<SppData> {
+  const obsBuf = await files.obs;
+  const navBuf = await files.nav;
+
+  const obs = parseRinexObs(new Uint8Array(obsBuf));
+  const nav = parseRinexNav(new Uint8Array(navBuf));
 
   const [obsSha256, navSha256] = await Promise.all([sha256Hex(obsBuf), sha256Hex(navBuf)]);
 
@@ -556,7 +580,6 @@ export async function loadSppData(): Promise<SppData> {
   );
 
   return {
-    navBytes,
     nav,
     observations,
     glonassChannels,
