@@ -1,9 +1,10 @@
 // Request accounting for the page. Each exhibit fetches its own data files,
 // some only when its panel first comes into view, so "no requests after load"
-// is not the test. Instead every listed data file (and the engine's
-// WebAssembly binary) is expected exactly once from the page's own origin; any
-// other request, including one for the same path from another origin, or a
-// second request for one of them, is unexpected.
+// is not the test. Instead every listed data file is expected exactly once from
+// the page's own origin, and the engine's WebAssembly binary exactly once at
+// the one URL the engine is started from; any other request, including one for
+// the same path from another origin, another WebAssembly file, or a second
+// request for one of them, is unexpected.
 
 export const EXHIBIT_ASSETS: ReadonlySet<string> = new Set([
   "/data/tle-refresh.json",
@@ -25,16 +26,24 @@ export const EXHIBIT_ASSETS: ReadonlySet<string> = new Set([
 
 export class FetchLedger {
   private readonly fetched = new Set<string>();
+  private readonly engineBinary: string;
   readonly unexpected: string[] = [];
+
+  // `engineBinary` is the URL the engine's WebAssembly binary is fetched from
+  // (a hashed name in a build), as given to the engine's `init`.
+  constructor(engineBinary: string) {
+    this.engineBinary = engineBinary;
+  }
 
   // Record one request, resolved against the page's URL `base`; true when it
   // is an expected first fetch.
   record(url: string, base: string): boolean {
     const target = new URL(url, base);
     const path = target.pathname;
-    const sameOrigin = target.origin === new URL(base).origin;
-    // The engine's WebAssembly binary has a hashed name in a build.
-    const listed = sameOrigin && (EXHIBIT_ASSETS.has(path) || path.endsWith(".wasm"));
+    const engine = new URL(this.engineBinary, base);
+    const listed =
+      (target.origin === new URL(base).origin && EXHIBIT_ASSETS.has(path)) ||
+      (target.origin === engine.origin && path === engine.pathname);
     if (listed && !this.fetched.has(path)) {
       this.fetched.add(path);
       return true;
