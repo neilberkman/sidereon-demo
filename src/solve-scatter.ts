@@ -60,15 +60,15 @@ export function ecefDeltaToEnuM(
 export function buildSolveScatterPoints(
   fixes: SolveScatterFix[],
   activeKey: SolveScatterKey,
-  truthEcefM: [number, number, number],
+  referenceEcefM: [number, number, number],
   stationLatDeg: number,
   stationLonDeg: number,
 ): SolveScatterPoint[] {
   return fixes.map((fix) => {
     const delta: [number, number, number] = [
-      fix.positionM[0] - truthEcefM[0],
-      fix.positionM[1] - truthEcefM[1],
-      fix.positionM[2] - truthEcefM[2],
+      fix.positionM[0] - referenceEcefM[0],
+      fix.positionM[1] - referenceEcefM[1],
+      fix.positionM[2] - referenceEcefM[2],
     ];
     const [eastM, northM, upM] = ecefDeltaToEnuM(stationLatDeg, stationLonDeg, delta);
     return {

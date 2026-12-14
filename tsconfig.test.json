@@ -14,6 +14,7 @@
     "src/track-replay.ts",
     "src/solve-scatter.ts",
     "src/rtk-panel.ts",
+    "src/reception-time.ts",
     "tests/**/*.ts"
   ]
 }

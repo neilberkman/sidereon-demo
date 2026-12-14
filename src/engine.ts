@@ -24,6 +24,7 @@ import init, {
   solveRtkArc,
   solveStaticRinexRtkBaseline,
   solveWideLaneFixedRinexRtkBaseline,
+  timeScaleAbbrev,
   type Ionex,
   type BroadcastEphemeris,
   type RinexObs,
@@ -32,6 +33,7 @@ import init, {
   type Sp3,
 } from "@neilberkman/sidereon";
 import type { Constellation } from "./colors";
+import { formatCivil, receptionInstant, type ReceptionInstant } from "./reception-time";
 
 // Fetch wrapper that fails loudly on a non-2xx response so a missing or
 // truncated data file surfaces as a clear error instead of a parse crash.
@@ -347,8 +349,9 @@ export function upcomingPasses(
 // per-system single-frequency code pseudoranges (GPS/Galileo/QZSS C1C, GLONASS
 // C1C, BeiDou C2I), and runs broadcast single-point positioning. Nothing is
 // precomputed: the position is whatever the engine recovers from these
-// pseudoranges, scored against ABMF's surveyed coordinate (the obs header's
-// APPROX POSITION XYZ).
+// pseudoranges, compared with the observation header's APPROX POSITION XYZ.
+// That header position is the reference the page measures against; it is not
+// an independent survey.
 
 export interface SppResult {
   positionM: Float64Array;
@@ -360,7 +363,7 @@ export interface SppResult {
   // Dilution of precision from the converged geometry, straight from the
   // engine's SppSolution. `null` only if the geometry was rank-deficient.
   dop: { gdop: number; pdop: number; hdop: number; vdop: number; tdop: number } | null;
-  distanceToTruthM: number; // 3D distance from ABMF's surveyed coordinate
+  distanceFromHeaderM: number; // 3D distance from the RINEX header position
   computeMs: number;
   corrections: { ionosphere: boolean; troposphere: boolean };
   elevationMaskDeg: number; // mask actually applied to this fix (0 = full sky)
@@ -389,8 +392,9 @@ export interface SppProvenance {
   stationLatDeg: number;
   stationLonDeg: number;
   stationHeightM: number;
-  truthEcefM: [number, number, number];
-  epochUtc: string; // reception epoch, ISO
+  headerPositionM: [number, number, number]; // APPROX POSITION XYZ, ECEF metres
+  epochFile: string; // reception epoch as the file states it, e.g. "2026-06-24 15:32:00 GPST"
+  epochUtc: string | null; // the same instant in UTC, display only; null without a leap-second count
   constellations: string; // e.g. "GPS · GLONASS · Galileo · BeiDou"
 }
 
@@ -401,31 +405,41 @@ export interface SppData {
   glonassChannels: [number, number][];
   klobuchar: { alpha: number[]; beta: number[] };
   met: { pressureHpa: number; temperatureK: number; relativeHumidity: number };
-  tRxJ2000S: number;
-  tRxSecondOfDayS: number;
-  dayOfYear: number;
-  truthEcefM: [number, number, number];
-  // Topocentric elevation (deg) of each observed satellite at the station truth,
-  // from the engine's own broadcast-orbit evaluation. Keyed by satellite token;
-  // a token is absent when no usable record let us resolve its geometry. The
-  // elevation mask filters the solve's input observations against this.
+  // The one reception instant everything below is derived from: GPS time for
+  // the solver and the elevation mask, UTC for display only.
+  reception: ReceptionInstant;
+  tRxJ2000S: number; // GPS seconds since J2000
+  tRxSecondOfDayS: number; // GPS second of day
+  dayOfYear: number; // fractional GPS day of year
+  headerPositionM: [number, number, number];
+  // Topocentric elevation (deg) of each observed satellite at the header
+  // position, from the engine's broadcast states at reception (every
+  // constellation, GLONASS included). Keyed by satellite token; a token is
+  // absent, and listed in `unresolvedElevations`, when the engine could not
+  // resolve its state. The elevation mask filters the solve's input
+  // observations against this and keeps unresolved satellites.
   elevationByPrnDeg: Record<string, number>;
+  unresolvedElevations: string[];
   provenance: SppProvenance;
 }
 
-const J2000_UNIX_S = 946728000; // 2000-01-01T12:00:00Z in unix seconds
 const C_M_S = 299792458; // speed of light, m/s (clock bias -> metres)
-const GPS_EPOCH_UNIX_S = 315964800; // 1980-01-06T00:00:00Z in unix seconds
-const SECONDS_PER_WEEK = 604800;
-const DEFAULT_LEAP_SECONDS = 18; // GPST - UTC, used only if the nav header omits it
 
 // Standard tropical sea-level surface meteorology for the Saastamoinen
 // troposphere model at coastal Guadeloupe. Engaged only when the troposphere
 // correction is on; the headline RAW fix uses none of it.
 const ABMF_MET = { pressureHpa: 1013.0, temperatureK: 299.0, relativeHumidity: 0.75 };
 
-function doyFromUtc(year: number, month: number, day: number): number {
-  return Math.floor((Date.UTC(year, month - 1, day) - Date.UTC(year, 0, 0)) / 86400000);
+// GPS-UTC from the observation header's LEAP SECONDS record, else the
+// navigation header. A count the observation header states against BeiDou time
+// is BDT-UTC, 14 s less than GPS-UTC.
+function gpsMinusUtcS(obs: RinexObs, nav: BroadcastEphemeris): number | null {
+  const ls = obs.header.leapSeconds;
+  if (ls) {
+    const system = ls.timeSystem?.trim().toUpperCase();
+    return Number(ls.current) + (system === "BDS" || system === "BDT" ? 14 : 0);
+  }
+  return nav.leapSeconds ?? null;
 }
 
 const CONSTELLATION_NAME: Record<string, string> = {
@@ -477,22 +491,28 @@ export async function loadSppData(): Promise<SppData> {
     ? { alpha: Array.from(iono.gps.alpha) as number[], beta: Array.from(iono.gps.beta) as number[] }
     : { alpha: [0, 0, 0, 0], beta: [0, 0, 0, 0] };
 
-  // Reception epoch, read from the bundled observation record (not hardcoded).
+  // Reception epoch, read from the bundled observation record in the time
+  // system the file header states (GPS for ABMF), fractional seconds included.
   const et = obs.epoch(0).epoch;
   if (!et) {
     throw new Error("ABMF observation file epoch 0 has no civil timestamp");
   }
-  const sec = Math.round(et.second);
-  const epochUnixS = Date.UTC(et.year, et.month - 1, et.day, et.hour, et.minute, sec) / 1000;
-  const tRxJ2000S = epochUnixS - J2000_UNIX_S;
-  const tRxSecondOfDayS = et.hour * 3600 + et.minute * 60 + sec;
-  const dayOfYear = doyFromUtc(et.year, et.month, et.day);
-  const epochUtc = new Date(epochUnixS * 1000).toISOString();
+  const scale = obs.header.timeOfFirstObsScale;
+  if (scale === undefined) {
+    throw new Error("ABMF observation header states no time system");
+  }
+  const reception = receptionInstant(
+    { year: et.year, month: et.month, day: et.day, hour: et.hour, minute: et.minute, second: et.second },
+    timeScaleAbbrev(scale),
+    gpsMinusUtcS(obs, nav),
+  );
 
-  // ABMF's surveyed coordinate, read from the observation header (APPROX
-  // POSITION XYZ) — the published station truth the fix is scored against.
-  const ap = obs.header.approxPositionM!;
-  const truthEcefM: [number, number, number] = [ap[0], ap[1], ap[2]];
+  // The observation header's APPROX POSITION XYZ: the reference every fix on
+  // the page is measured against. It is the file's stated position, not an
+  // independent survey.
+  const ap = obs.header.approxPositionM;
+  if (!ap) throw new Error("ABMF observation header has no APPROX POSITION XYZ");
+  const headerPositionM: [number, number, number] = [ap[0], ap[1], ap[2]];
   const llh = ecefToGeodetic(Float64Array.from([ap[0] / 1000, ap[1] / 1000, ap[2] / 1000]));
 
   const constellations = ["G", "R", "E", "C", "J"]
@@ -512,22 +532,22 @@ export async function loadSppData(): Promise<SppData> {
     stationLatDeg: llh[0],
     stationLonDeg: llh[1],
     stationHeightM: llh[2] * 1000,
-    truthEcefM,
-    epochUtc,
+    headerPositionM,
+    epochFile: `${formatCivil(reception.file)} ${reception.scale}`,
+    epochUtc: reception.utc ? `${formatCivil(reception.utc)} UTC` : null,
     constellations,
   };
 
-  // Topocentric elevations of every observed satellite at the station truth,
+  // Topocentric elevations of every observed satellite at the header position,
   // computed once for this fixed epoch. The elevation mask reuses these on every
   // slider change without re-running any geometry.
-  const elevationByPrnDeg = computeObservedElevations(
+  const elevations = computeObservedElevations(
     nav,
     observations,
-    truthEcefM,
+    headerPositionM,
     llh[0],
     llh[1],
-    epochUnixS,
-    nav.leapSeconds ?? DEFAULT_LEAP_SECONDS,
+    reception.gpsJ2000S,
   );
 
   return {
@@ -537,41 +557,39 @@ export async function loadSppData(): Promise<SppData> {
     glonassChannels,
     klobuchar,
     met: ABMF_MET,
-    tRxJ2000S,
-    tRxSecondOfDayS,
-    dayOfYear,
-    truthEcefM,
-    elevationByPrnDeg,
+    reception,
+    tRxJ2000S: reception.gpsJ2000S,
+    tRxSecondOfDayS: reception.gpsSecondOfDayS,
+    dayOfYear: reception.gpsDayOfYear,
+    headerPositionM,
+    elevationByPrnDeg: elevations.byPrnDeg,
+    unresolvedElevations: elevations.unresolved,
     provenance,
   };
 }
 
 // Topocentric elevation (deg) of each observed satellite at the station, from the
-// engine's own broadcast-orbit evaluation. The Keplerian systems (GPS, Galileo,
-// BeiDou, QZSS) are propagated to the receive epoch via BroadcastRecordJs.evaluate;
-// GLONASS is FDMA state-vector and falls back to its broadcast reference position.
-// The look angle itself is a plain ENU rotation of the station->satellite vector,
-// so no positioning model is re-implemented here. A satellite is omitted only when
-// no usable record resolves its geometry; the mask never drops on missing data.
+// engine's broadcast state for each satellite at the GPS reception instant. The
+// engine selects each constellation's record and propagates it (Keplerian orbits
+// for GPS, Galileo, BeiDou and QZSS; the GLONASS state vector integrated to the
+// epoch), so no orbit model is re-implemented here. The look angle itself is a
+// plain ENU rotation of the station->satellite vector. A satellite the engine
+// cannot resolve is listed as unresolved; the mask never drops on missing data.
 function computeObservedElevations(
   nav: BroadcastEphemeris,
   observations: { satelliteId: string; pseudorangeM: number }[],
   stationEcefM: [number, number, number],
   stationLatDeg: number,
   stationLonDeg: number,
-  epochUnixS: number,
-  leapSeconds: number,
-): Record<string, number> {
-  const sow =
-    (((epochUnixS + leapSeconds - GPS_EPOCH_UNIX_S) % SECONDS_PER_WEEK) + SECONDS_PER_WEEK) %
-    SECONDS_PER_WEEK;
+  gpsJ2000S: number,
+): { byPrnDeg: Record<string, number>; unresolved: string[] } {
   const lat = stationLatDeg * DEG;
   const lon = stationLonDeg * DEG;
   const sinLat = Math.sin(lat);
   const cosLat = Math.cos(lat);
   const sinLon = Math.sin(lon);
   const cosLon = Math.cos(lon);
-  const elevationOf = (satEcefM: Float64Array): number => {
+  const elevationOf = (satEcefM: ArrayLike<number>): number => {
     const dx = satEcefM[0] - stationEcefM[0];
     const dy = satEcefM[1] - stationEcefM[1];
     const dz = satEcefM[2] - stationEcefM[2];
@@ -581,32 +599,22 @@ function computeObservedElevations(
     return Math.atan2(up, Math.hypot(east, north)) * RAD;
   };
 
-  const keplerian = new Map(nav.records.map((r) => [r.satellite, r]));
-  const glonass = new Map(nav.glonassRecords.map((g) => [g.satellite, g]));
-
-  const out: Record<string, number> = {};
-  for (const o of observations) {
-    const id = o.satelliteId;
-    if (id in out) continue;
-    const rec = keplerian.get(id);
-    if (rec) {
-      try {
-        out[id] = elevationOf(rec.evaluate(sow).positionM);
-      } catch {
-        /* orbit not evaluable at this epoch: leave unresolved */
-      }
-      continue;
-    }
-    const glo = glonass.get(id);
-    if (glo) {
-      try {
-        out[id] = elevationOf(glo.positionM);
-      } catch {
-        /* leave unresolved */
-      }
-    }
+  const ids = Array.from(new Set(observations.map((o) => o.satelliteId)));
+  const byPrnDeg: Record<string, number> = {};
+  const unresolved: string[] = [];
+  let states: ReturnType<BroadcastEphemeris["observableStatesAtSharedJ2000S"]> | null = null;
+  try {
+    states = nav.observableStatesAtSharedJ2000S(ids, gpsJ2000S);
+  } catch {
+    states = null; // every satellite stays unresolved below
   }
-  return out;
+  ids.forEach((id, k) => {
+    const p = states?.statuses[k] === "valid" ? states.positionsEcefM[k] : null;
+    const el = p ? elevationOf(p) : Number.NaN;
+    if (Number.isFinite(el)) byPrnDeg[id] = el;
+    else unresolved.push(id);
+  });
+  return { byPrnDeg, unresolved };
 }
 
 const RAD = 180 / Math.PI;
@@ -626,8 +634,8 @@ function buildResult(
   elevationMaskDeg: number,
 ): SppResult {
   const got = sol.positionM;
-  const t = data.truthEcefM;
-  const distanceToTruthM = Math.hypot(got[0] - t[0], got[1] - t[1], got[2] - t[2]);
+  const t = data.headerPositionM;
+  const distanceFromHeaderM = Math.hypot(got[0] - t[0], got[1] - t[1], got[2] - t[2]);
   const geo = sol.geodetic!;
   const residualsM = Array.from(sol.residualsM) as number[];
   const residualRmsM = Math.sqrt(
@@ -645,7 +653,7 @@ function buildResult(
     residualsM,
     residualRmsM,
     dop,
-    distanceToTruthM,
+    distanceFromHeaderM,
     computeMs,
     corrections,
     elevationMaskDeg,

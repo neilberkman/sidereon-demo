@@ -335,6 +335,14 @@ function activeLabelFor(r: SppResult): string {
   return r.elevationMaskDeg > 0 ? `${corr} · MASK ${r.elevationMaskDeg}°` : corr;
 }
 
+// Satellites whose elevation the engine could not resolve at reception. The
+// mask keeps them, so the page says so wherever it reports satellites used.
+function unresolvedNote(): string {
+  const n = sppData?.unresolvedElevations.length ?? 0;
+  if (!n) return "";
+  return ` · ${n} without a resolved elevation (${sppData!.unresolvedElevations.join(", ")}), kept by the mask`;
+}
+
 // The featured skyplot (live panel) and an optional fullscreen twin. Both are
 // fed the same real az/el points + computed pass arcs.
 let skyPanel: Skyplot | null = null;
@@ -932,7 +940,7 @@ function renderSolve(dual: DualSolve) {
   const cfg = activeLabelFor(c);
 
   $("solve-headline").innerHTML =
-    `<span class="big">${c.usedSats.length} SATELLITES <span class="arrow">→</span> ${fmtLen(c.distanceToTruthM)} FROM TRUTH</span>` +
+    `<span class="big">${c.usedSats.length} SATELLITES <span class="arrow">→</span> ${fmtLen(c.distanceFromHeaderM)} 3D FROM RINEX HEADER POSITION</span>` +
     `<span class="sub">${cfg} · SOLVE ${c.computeMs.toFixed(1)} ms · SERVER COMPUTE 0 · NETWORK CALLS AFTER LOAD ${netCallsSinceLoad()}</span>`;
 
   const hemiLat = g.latDeg >= 0 ? "N" : "S";
@@ -946,10 +954,10 @@ function renderSolve(dual: DualSolve) {
     .join("");
 
   const used = $("solve-used");
-  if (used) used.textContent = `satellites used: ${c.usedSats.length} of ${p.obsCount} observed`;
+  if (used) used.textContent = `satellites used: ${c.usedSats.length} of ${p.obsCount} observed${unresolvedNote()}`;
 
   const compRows: [string, string, string][] = [
-    ["VS SURVEYED TRUTH", fmtLen(r.distanceToTruthM), fmtLen(c.distanceToTruthM)],
+    ["3D FROM RINEX HEADER POS", fmtLen(r.distanceFromHeaderM), fmtLen(c.distanceFromHeaderM)],
     ["SATS USED", `${r.usedSats.length}`, `${c.usedSats.length}`],
     ["HEIGHT", `${r.geodetic.heightM.toFixed(2)} m`, `${c.geodetic.heightM.toFixed(2)} m`],
     ["RESID RMS", fmtLen(r.residualRmsM), fmtLen(c.residualRmsM)],
@@ -999,7 +1007,7 @@ function updateSolveScatter(): void {
       positionM: tuple3(lastSolveConfigResults![key].positionM),
     })),
     solveCorrKey,
-    sppData.provenance.truthEcefM,
+    sppData.provenance.headerPositionM,
     sppData.provenance.stationLatDeg,
     sppData.provenance.stationLonDeg,
   );
@@ -1056,7 +1064,7 @@ function drawSolveScatterCanvas(canvas: HTMLCanvasElement, points: SolveScatterP
   // collapsing to ~2 m, which on a linear scale piles every interesting dot
   // onto the center. Radius maps log10 of the horizontal error between a
   // 0.3 m floor and the outermost ring, so raw and corrected fixes separate
-  // cleanly; bearing from truth stays true. Values live in the legend, never
+  // cleanly; bearing from the header position stays true. Values live in the legend, never
   // on the canvas, so nothing can collide.
   const maxError = Math.max(...points.map((point) => point.errorM), 1);
   const rings = [1, 3, 10, 30, 100].filter(
@@ -1088,7 +1096,7 @@ function drawSolveScatterCanvas(canvas: HTMLCanvasElement, points: SolveScatterP
   ctx.stroke();
 
   ctx.fillStyle = "rgba(92, 122, 128, 0.85)";
-  ctx.fillText("TRUTH AT CENTER · LOG RADIAL", 10, 17);
+  ctx.fillText("HEADER POSITION AT CENTER · LOG RADIAL", 10, 17);
   ctx.fillText("E", rect.width - 18, cy - 6);
   ctx.fillText("N", cx + 6, 14);
 
@@ -1141,8 +1149,7 @@ function updateSolveScatterKeys(points: SolveScatterPoint[]): void {
 }
 
 // Plain-language read of what the active config did relative to the RAW
-// baseline: the broadcast atmosphere corrections move the real fix closer to
-// ABMF's surveyed coordinate.
+// baseline, measured against the RINEX header position.
 function solveNote(dual: DualSolve): string {
   const r = dual.raw;
   const c = dual.corrected;
@@ -1150,8 +1157,8 @@ function solveNote(dual: DualSolve): string {
   const anyCorr = corr.ionosphere || corr.troposphere;
   if (!anyCorr) {
     return (
-      `RAW broadcast SPP — no atmosphere model — lands <b>${fmtLen(r.distanceToTruthM)}</b> from ABMF's ` +
-      `surveyed coordinate; the uncorrected ionosphere is the dominant error. ` +
+      `RAW broadcast SPP — no atmosphere model — lands <b>${fmtLen(r.distanceFromHeaderM)}</b> (3D) from ` +
+      `the RINEX header position; the uncorrected ionosphere is the dominant error. ` +
       `Engage IONO + TROPO to re-solve and watch the real fix tighten.`
     );
   }
@@ -1165,7 +1172,7 @@ function solveNote(dual: DualSolve): string {
   return (
     `Modeling the L1 ${which} path delay shifts the real fix <b>${dual.deltaM.toFixed(2)} m</b> ` +
     `(vertical ${vert >= 0 ? "+" : "−"}${Math.abs(vert).toFixed(2)} m), pulling it from ` +
-    `<b>${fmtLen(r.distanceToTruthM)}</b> to <b>${fmtLen(c.distanceToTruthM)}</b> of ABMF's surveyed truth.`
+    `<b>${fmtLen(r.distanceFromHeaderM)}</b> to <b>${fmtLen(c.distanceFromHeaderM)}</b> (3D) of the RINEX header position.`
   );
 }
 
@@ -1191,8 +1198,8 @@ function updateNetPill() {
 // ---- hero live readout -----------------------------------------------------
 // The right-hand stage proves the engine is executing now: a real SPP fix of one
 // recorded multi-GNSS epoch from IGS station ABMF (Guadeloupe), re-solved on an
-// interval, with its compute time, server count, satellites used, and how far
-// the fix lands from ABMF's surveyed coordinate. Same WASM core as the deeper
+// interval, with its compute time, server count, satellites used, and the 3D
+// distance from the RINEX header position. Same WASM core as the deeper
 // live section below.
 // Prepend each constellation name with a dot in the same hue used to render its
 // orbits on the globe, sourced from the shared colors.ts palette.
@@ -1227,7 +1234,7 @@ function updateHeroReadout(fix: SppResult) {
     `<span class="hr-coord">${Math.abs(g.latDeg).toFixed(6)}° ${hemiLat}</span>` +
     `<span class="hr-coord">${Math.abs(g.lonDeg).toFixed(6)}° ${hemiLon}</span>` +
     `</div>` +
-    `<div class="hr-truth">fix vs surveyed truth · <b>${fmtLen(fix.distanceToTruthM)}</b></div>` +
+    `<div class="hr-truth">3D distance from RINEX header position · <b>${fmtLen(fix.distanceFromHeaderM)}</b></div>` +
     `<div class="hr-stats">` +
     `<span><i>compute</i><b>${ms} ms</b></span>` +
     `<span><i>servers</i><b>0</b></span>` +
@@ -2499,10 +2506,9 @@ function refreshSolveOverlay() {
   const r = lastDual.raw;
   const c = lastDual.corrected;
   const p = sppData.provenance;
-  const epoch = p.epochUtc.replace("T", " ").replace(".000Z", "Z");
 
   const cmp: [string, string, string][] = [
-    ["VS SURVEYED TRUTH", fmtLen(r.distanceToTruthM), fmtLen(c.distanceToTruthM)],
+    ["3D FROM RINEX HEADER POS", fmtLen(r.distanceFromHeaderM), fmtLen(c.distanceFromHeaderM)],
     ["SATS USED", `${r.usedSats.length}`, `${c.usedSats.length}`],
     ["LAT", `${r.geodetic.latDeg.toFixed(6)}°`, `${c.geodetic.latDeg.toFixed(6)}°`],
     ["LON", `${r.geodetic.lonDeg.toFixed(6)}°`, `${c.geodetic.lonDeg.toFixed(6)}°`],
@@ -2543,7 +2549,7 @@ function refreshSolveOverlay() {
 
   body.innerHTML = `
     <div class="hero-headline solve-headline">
-      <span class="big">${c.usedSats.length} SATELLITES <span class="arrow">→</span> ${fmtLen(c.distanceToTruthM)} FROM TRUTH</span>
+      <span class="big">${c.usedSats.length} SATELLITES <span class="arrow">→</span> ${fmtLen(c.distanceFromHeaderM)} 3D FROM RINEX HEADER POSITION</span>
       <span class="sub">${cfg} · SOLVE ${c.computeMs.toFixed(1)} ms · SERVER COMPUTE 0 · NETWORK CALLS AFTER LOAD ${netCallsSinceLoad()}</span>
     </div>
     <div class="trace">
@@ -2565,7 +2571,7 @@ function refreshSolveOverlay() {
           <thead><tr><th></th><th>RAW</th><th class="amber">${cfg}</th></tr></thead>
           <tbody>${cmp.map(([k, a, b]) => `<tr><td>${k}</td><td>${a}</td><td>${b}</td></tr>`).join("")}</tbody>
         </table>
-        <div class="ov-note">${deltaNote}The ${cfg} fix lands <b>${fmtLen(c.distanceToTruthM)}</b> from ABMF's surveyed coordinate.</div>
+        <div class="ov-note">${deltaNote}The ${cfg} fix lands <b>${fmtLen(c.distanceFromHeaderM)}</b> (3D) from the RINEX header position (APPROX POSITION XYZ).</div>
       </div>
       <div class="ov-col">
         <div class="ov-sub">DILUTION OF PRECISION</div>
@@ -2577,7 +2583,7 @@ function refreshSolveOverlay() {
         <table class="ov-table"><thead><tr><th>SAT</th><th>RAW</th><th>ACTIVE</th></tr></thead><tbody>${resid}</tbody></table>
       </div>
     </div>
-    <div class="ov-prov">inputs: real IGS station ${p.station} (Guadeloupe) RINEX obs (${p.obsFile}) + broadcast nav (${p.navFile}) · reception epoch ${epoch} · station ${p.stationLatDeg.toFixed(3)}°, ${p.stationLonDeg.toFixed(3)}° · ${p.constellations} · ${c.usedSats.length}/${p.obsCount} satellites used (active)</div>
+    <div class="ov-prov">inputs: real IGS station ${p.station} (Guadeloupe) RINEX obs (${p.obsFile}) + broadcast nav (${p.navFile}) · reception epoch ${p.epochFile}${p.epochUtc ? ` (${p.epochUtc})` : ""}, GPS week ${sppData.reception.gpsWeek} second ${sppData.reception.gpsSecondOfWeekS} · elevations from broadcast states at reception${unresolvedNote()} · station ${p.stationLatDeg.toFixed(3)}°, ${p.stationLonDeg.toFixed(3)}° · ${p.constellations} · ${c.usedSats.length}/${p.obsCount} satellites used (active)</div>
   `;
   const scatter = document.getElementById("ov-solve-scatter") as HTMLCanvasElement | null;
   if (scatter && solveScatterPoints.length) drawSolveScatterCanvas(scatter, solveScatterPoints);
