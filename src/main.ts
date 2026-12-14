@@ -548,7 +548,9 @@ function constellationUnavailable(msg: string): void {
 }
 
 // Panels whose data files are loaded the first time the panel comes within
-// 300 px of the viewport, once, as the attitude panel does.
+// 300 px of the viewport, once, as the attitude panel does. A load failure is
+// stated in that panel (and its pill) only, not in the page-wide error banner,
+// which would stay on screen over unrelated panels.
 function loadOnFirstView(id: string, load: () => Promise<void>): void {
   const el = document.getElementById(id);
   if (!el) return;
@@ -571,7 +573,7 @@ function setupLazyExhibits(): void {
       renderTrackPanel();
       startTrackLoop();
     } catch (e) {
-      showError("phone track unavailable", e);
+      console.warn("[sidereon] phone track unavailable", e);
       trackUnavailable(`track unavailable: ${errorText(e)}`);
     }
   });
@@ -581,7 +583,7 @@ function setupLazyExhibits(): void {
       markExhibit("rtk", "ready");
       renderRtkPanel();
     } catch (e) {
-      showError("RTK assets unavailable", e);
+      console.warn("[sidereon] RTK assets unavailable", e);
       rtkUnavailable(`RTK inputs unavailable: ${errorText(e)}`);
     }
   });
@@ -593,7 +595,7 @@ function setupLazyExhibits(): void {
       ($("tec-toggle") as HTMLInputElement).disabled = false;
       markExhibit("tec", "ready");
     } catch (e) {
-      showError("IONEX load failed", e);
+      console.warn("[sidereon] IONEX load failed", e);
       tecUnavailable(`IONEX data unavailable: ${errorText(e)}`);
     }
   });
