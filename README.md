@@ -88,6 +88,10 @@ pill to read "COMPUTED IN THIS TAB" with no unexpected request.
 `scripts/verify-unavailable.mjs` answers the track and RTK files, then the
 engine binary, with 404 and requires both panels to keep stating the failure
 through a resize, a scroll away and back, and the speed slider.
+`scripts/verify-attitude-inputs.mjs` answers the element sets with 404, holds
+them until the attitude panel has drawn, and answers the ABMF observation file
+with 404; each time the attitude panel must draw G09 from one request for the
+navigation file, with no uncaught page error.
 
 Data attribution: CelesTrak, IGS / CODE, AIUB, IERS, Natural Earth.
 MIT licensed.

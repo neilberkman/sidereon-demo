@@ -18,6 +18,7 @@ import {
   okFetch,
   nowMicros,
   primeGroundTrack,
+  fetchAbmfFiles,
   loadSppData,
   solveSppConfigs,
   loadTecField,
@@ -370,10 +371,12 @@ async function boot() {
   $("wasm-badge").classList.add("hot");
 
   // The attitude panel computes when it first scrolls into view, in the scene
-  // worker, from the ABMF broadcast navigation file the solve also reads.
-  const sppLoad = loadSppData();
-  const attitudeReady = sppLoad.then(
-    (data) => observeApi.initAttitude(data.navBytes),
+  // worker, from the ABMF broadcast navigation file alone. The solve reads the
+  // same bytes; each file is fetched once.
+  const abmfFiles = fetchAbmfFiles();
+  const sppLoad = loadSppData(abmfFiles);
+  const attitudeReady = abmfFiles.nav.then(
+    (nav) => observeApi.initAttitude(new Uint8Array(nav)),
     (e) => {
       throw new Error(`ABMF broadcast navigation unavailable: ${errorText(e)}`);
     },
