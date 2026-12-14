@@ -1,8 +1,9 @@
 // Request accounting for the page. Each exhibit fetches its own data files,
 // some only when its panel first comes into view, so "no requests after load"
 // is not the test. Instead every listed data file (and the engine's
-// WebAssembly binary) is expected exactly once; any other request, or a second
-// request for one of them, is unexpected.
+// WebAssembly binary) is expected exactly once from the page's own origin; any
+// other request, including one for the same path from another origin, or a
+// second request for one of them, is unexpected.
 
 export const EXHIBIT_ASSETS: ReadonlySet<string> = new Set([
   "/data/tle-refresh.json",
@@ -26,11 +27,14 @@ export class FetchLedger {
   private readonly fetched = new Set<string>();
   readonly unexpected: string[] = [];
 
-  // Record one request; true when it is an expected first fetch.
+  // Record one request, resolved against the page's URL `base`; true when it
+  // is an expected first fetch.
   record(url: string, base: string): boolean {
-    const path = new URL(url, base).pathname;
+    const target = new URL(url, base);
+    const path = target.pathname;
+    const sameOrigin = target.origin === new URL(base).origin;
     // The engine's WebAssembly binary has a hashed name in a build.
-    const listed = EXHIBIT_ASSETS.has(path) || path.endsWith(".wasm");
+    const listed = sameOrigin && (EXHIBIT_ASSETS.has(path) || path.endsWith(".wasm"));
     if (listed && !this.fetched.has(path)) {
       this.fetched.add(path);
       return true;
