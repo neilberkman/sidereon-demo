@@ -1067,8 +1067,9 @@ export async function loadTecField(): Promise<TecField> {
   const ionex = loadIonex(new Uint8Array(ionexBuf as ArrayBuffer));
   const epoch = ionex.mapEpochsJ2000S[0];
 
-  // Recover vertical TEC by inverting the engine's zenith slant delay:
-  // delay_m = 40.308 * STEC / f^2, and at the zenith pierce point STEC = VTEC.
+  // Recover vertical TEC by inverting the engine's zenith slant delay. The
+  // engine forms the L1 delay as 40.3e16 * VTEC / f^2, as RTKLIB iontec does,
+  // and the obliquity factor is 1 at the zenith.
   const latNodes = Array.from(ionex.latNodesDeg);
   const lonNodes = Array.from(ionex.lonNodesDeg);
   // Render grid: 2.5 deg in longitude, the native latitude nodes.
@@ -1079,7 +1080,7 @@ export async function loadTecField(): Promise<TecField> {
   for (let lo = lonMin; lo <= lonMax + 1e-6; lo += lonStep) lons.push(lo);
   const lats = latNodes.slice();
 
-  const k = (L1_HZ * L1_HZ) / 40.308 / 1e16; // delay_m -> TECU
+  const k = (L1_HZ * L1_HZ) / 40.3 / 1e16; // delay_m -> TECU
   const vtec: number[][] = [];
   let min = Infinity;
   let max = -Infinity;
