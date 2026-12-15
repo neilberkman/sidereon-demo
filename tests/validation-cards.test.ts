@@ -8,8 +8,8 @@ const card = (title: string) => {
   return found;
 };
 
-test("turn-timing and mean-of-date figures each name a release, case and metric", () => {
-  for (const title of ["GNSS TURN TIMING", "MEAN EQUATOR AND EQUINOX OF DATE"]) {
+test("turn-timing, mean-of-date and positioning figures each name a release, case and metric", () => {
+  for (const title of ["GNSS TURN TIMING", "MEAN EQUATOR AND EQUINOX OF DATE", "POSITIONING"]) {
     const evidence = card(title).evidence ?? [];
     assert.ok(evidence.length > 0, title);
     for (const e of evidence) {
@@ -42,6 +42,18 @@ test("the mean-of-date card states the 4.3.0 change and dates its figures to 4.2
   const c = card("MEAN EQUATOR AND EQUINOX OF DATE");
   assert.match(c.text, /Since 4\.3\.0.*split TT/);
   assert.ok((c.evidence ?? []).every((e) => e.release === "4.2.0"));
+});
+
+test("the positioning card states the 4.4.0 solve change and dates its figure before it", () => {
+  const c = card("POSITIONING");
+  assert.match(c.text, /Since 4\.4\.0.*scaled-pivot least-squares step/);
+  assert.match(c.text, /eleven-epoch interpolator/);
+  const evidence = c.evidence ?? [];
+  assert.ok(evidence.some((e) => /µm/.test(e.value) && /reference trace/.test(e.source)));
+  for (const e of evidence) {
+    const [major, minor] = e.release.split(".").map(Number);
+    assert.ok(major < 4 || (major === 4 && minor < 4), `${e.value}: ${e.release}`);
+  }
 });
 
 test("card text is escaped into HTML", () => {
