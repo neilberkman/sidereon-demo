@@ -20,7 +20,19 @@ export interface ValidationCard {
 export const VALID_CARDS: ValidationCard[] = [
   { title: "SGP4", text: "Propagation matched against the Vallado and CelesTrak verification vectors." },
   { title: "FRAMES & TIME", text: "TEME / GCRS / ITRS transforms checked against Skyfield and the IAU conventions, with EGM96 geoid undulations matched to PROJ." },
-  { title: "POSITIONING", text: "Positioning solutions agree to sub-micron precision with a reference trace based on IGS precise products." },
+  {
+    title: "POSITIONING",
+    text:
+      "Since 4.4.0, single-point and single-epoch static solves whiten the measurements by their pseudorange standard deviations and take RTKLIB’s scaled-pivot least-squares step, with RTKLIB’s geometric range and look angles. Precise orbits use RTKLIB’s eleven-epoch interpolator, and its satellite variances weight the solve. These changes can move the reported position. The figure below dates from 0.9.0 and describes that earlier path.",
+    evidence: [
+      {
+        value: "below 1 µm",
+        metric: "position agreement",
+        source: "reference trace based on IGS precise products",
+        release: "0.9.0",
+      },
+    ],
+  },
   { title: "INTEGRITY", text: "ARAIM protection levels checked against the WG-C Reference ADD v3.0 worked example, matching the published horizontal and vertical protection levels and the intermediate quantities to their published precision." },
   { title: "GNSS DATA QUALITY", text: "Completeness and signal-strength QC cross-checked against an independent extraction oracle on real IGS multi-GNSS stations, MP1/MP2 multipath matched to teqc +qc to sub-micrometer, and RTCM carrier-phase lock-time indicators cross-checked against an RTKLIB convbin decode." },
   { title: "IERS 2010 EARTH ORIENTATION", text: "The tested raw CIRF, TIRF, and ITRF orientations match Orekit 13.1.10 at 0 ULP with Hipparchus 4.0.3. The GPS G03 SP3 comparison against Orekit’s factory frame agrees within 12 µm per position and 30 µm over the arc." },
