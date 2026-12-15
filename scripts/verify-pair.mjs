@@ -22,6 +22,16 @@ async function ready(page) {
   await page.waitForTimeout(1800); // let skyplot arcs + sweep frames render
 }
 
+// Wait up to 5 s for the page to scroll past `from` in `direction` (+1 down,
+// -1 up). A busy main thread can apply a wheel scroll after a fixed pause would
+// have read it; a wheel the page swallows never scrolls, and the caller's check
+// still fails.
+async function scrollMoved(page, from, direction) {
+  await page
+    .waitForFunction(([y, d]) => (window.scrollY - y) * d > 0, [from, direction], { timeout: 5000 })
+    .catch(() => {});
+}
+
 // ---- desktop 1600: paired block, NET, zoom visibility, scroll regression ----
 // reducedMotion disables the page's smooth scroll-behavior so scroll math is
 // deterministic (not racing an in-flight smooth-scroll animation).
@@ -75,7 +85,7 @@ const before = await wide.evaluate(() => window.scrollY);
 const stage = await wide.locator(".hero-stage-frame").boundingBox();
 await wide.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2);
 await wide.mouse.wheel(0, 800);
-await wide.waitForTimeout(500);
+await scrollMoved(wide, before, 1);
 const after = await wide.evaluate(() => window.scrollY);
 if (!(after > before)) fail.push(`wheel over hero globe did not scroll page: scrollY ${before} -> ${after}`);
 console.log(`hero-stage scroll regression: scrollY ${before} -> ${after}`);
@@ -88,7 +98,7 @@ const before2 = await wide.evaluate(() => window.scrollY);
 const lstage = await wide.locator("#live-stage .live-stage-frame").boundingBox();
 await wide.mouse.move(lstage.x + lstage.width / 2, lstage.y + lstage.height / 2);
 await wide.mouse.wheel(0, -400);
-await wide.waitForTimeout(500);
+await scrollMoved(wide, before2, -1);
 const after2 = await wide.evaluate(() => window.scrollY);
 if (!(after2 < before2)) fail.push(`wheel over live globe stage did not scroll page: scrollY ${before2} -> ${after2}`);
 console.log(`live-stage scroll regression: scrollY ${before2} -> ${after2}`);
