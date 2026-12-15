@@ -280,7 +280,7 @@ let inputs = SolveInputs {
 };
 
 let fix = solve_spp(&sp3, &inputs, true, SolvePolicy::default())?;
-println!("ECEF m  {:?}", fix.position);   // ItrfPositionM { x_m: 4484127.9, y_m: 550581.7, z_m: 4487560.5 }
+println!("ECEF m  {:?}", fix.position);   // ItrfPositionM { x_m: 4484140.4, y_m: 550576.6, z_m: 4487570.6 }
 println!("clock s {}", fix.rx_clock_s);`,
     },
   },
@@ -500,7 +500,7 @@ config = sidereon.SppConfig(
 )
 
 solution = sidereon.solve_spp(sp3, config)
-print(solution.position)     # ECEF m ~ [4484128, 550582, 4487561]
+print(solution.position)     # ECEF m ~ [4484140, 550577, 4487571]
 print(solution.rx_clock_s)   # receiver clock bias, seconds`,
     },
   },
@@ -775,7 +775,7 @@ if (sidereon_spp_solution_position(sol, xyz, 3) != SIDEREON_STATUS_OK) {
     fprintf(stderr, "spp position: %s\\n", err);
     return 1;
 }
-printf("ECEF m  %.3f %.3f %.3f\\n", xyz[0], xyz[1], xyz[2]);  /* ~4484128 550582 4487561 */
+printf("ECEF m  %.3f %.3f %.3f\\n", xyz[0], xyz[1], xyz[2]);  /* ~4484140 550577 4487571 */
 
 sidereon_spp_solution_free(sol);
 sidereon_sp3_free(sp3);`,
@@ -988,7 +988,7 @@ with {:ok, sp3} <- Sidereon.GNSS.SP3.parse(sp3_data),
      {:ok, solution} <-
        Sidereon.GNSS.Positioning.solve(sp3, observations, ~N[2020-06-24 12:00:00],
          initial_guess: [4_500_000.0, 500_000.0, 4_500_000.0, 0.0]) do
-  solution.position       # %{x_m, y_m, z_m} ECEF m ~ {4484128, 550582, 4487561}
+  solution.position       # %{x_m, y_m, z_m} ECEF m ~ {4484140, 550577, 4487571}
   solution.rx_clock_s     # receiver clock bias, seconds
   solution.geodetic       # %{lat_rad, lon_rad, height_m}
 end`,
@@ -1219,7 +1219,7 @@ const solution = sp3.solveSpp({
   withGeodetic: true,
 });
 
-console.log(solution.positionM); // ECEF m ~ [4484128, 550582, 4487561]
+console.log(solution.positionM); // ECEF m ~ [4484140, 550577, 4487571]
 console.log(solution.rxClockS);  // receiver clock bias, seconds`,
     },
   },
