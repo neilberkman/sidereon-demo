@@ -2525,7 +2525,10 @@ function openOverlay(panel: string) {
   const ov = $("overlay");
   ov.hidden = false;
   document.body.classList.add("overlay-open");
-  if (panel === "globe") document.body.classList.add("globe-focus");
+  if (panel === "globe") {
+    document.body.classList.add("globe-focus");
+    markGlobeFramingDirty();
+  }
   const titles: Record<string, string> = {
     solve: "SOLVE · RAW VS SELECTED CONFIG AT ONE MASK · DOP · RESIDUALS",
     sky: "OBSERVER SKYPLOT · PER-SATELLITE AZ / EL / RANGE",
@@ -2536,8 +2539,11 @@ function openOverlay(panel: string) {
   $("overlay-title").textContent = titles[panel] || "PANEL";
   if (panel === "solve") renderSolveOverlay();
   else if (panel === "sky") renderSkyOverlay();
-  else if (panel === "globe") renderGlobeOverlay();
-  else if (panel === "tec") renderTecOverlay();
+  else if (panel === "globe") {
+    renderGlobeOverlay();
+    // The page, and the expand button with it, is hidden behind the focus view.
+    $("overlay-close").focus();
+  } else if (panel === "tec") renderTecOverlay();
   else if (panel === "attitude") {
     const body = $("overlay-body");
     relocate($("attitude-content"), body);
@@ -2552,9 +2558,14 @@ function openOverlay(panel: string) {
 
 function closeOverlay() {
   const wasAttitude = overlayPanel === "attitude";
+  const wasGlobe = overlayPanel === "globe";
   overlayPanel = null;
   $("overlay").hidden = true;
-  document.body.classList.remove("overlay-open", "globe-focus");
+  if (document.body.classList.contains("globe-focus")) {
+    document.body.classList.remove("globe-focus");
+    markGlobeFramingDirty();
+  }
+  document.body.classList.remove("overlay-open");
   if (ovSky) {
     ovSky.dispose();
     ovSky = null;
@@ -2566,6 +2577,7 @@ function closeOverlay() {
     showAttitudeSamples?.(null);
     document.querySelector<HTMLButtonElement>('.maximize[data-panel="attitude"]')?.focus();
   }
+  if (wasGlobe) document.querySelector<HTMLButtonElement>('.maximize[data-panel="globe"]')?.focus();
   $("overlay-body").innerHTML = "";
   updateSkyLoopState();
 }
@@ -2961,6 +2973,16 @@ function dockGlobeControls(frame: DOMRect): void {
   globeControlsEl.style.top = `${y}px`;
   globeControlsEl.classList.add("docked");
 }
+// Back to the fixed bottom-right corner of the viewport (the focus view).
+function undockGlobeControls(): void {
+  if (lastControlsPos === "") return;
+  lastControlsPos = "";
+  globeControlsEl = cachedEl("#globe-zoom", globeControlsEl);
+  if (!globeControlsEl) return;
+  globeControlsEl.style.left = "";
+  globeControlsEl.style.top = "";
+  globeControlsEl.classList.remove("docked");
+}
 
 // On the stacked layout the hero globe docks into the part of the hero stage
 // above its readout, at about 0.8 of that area's height at the default zoom.
@@ -2982,6 +3004,15 @@ function applyGlobeFraming() {
   const sy = window.scrollY;
   if (Math.abs(sy - lastFramingScrollY) > 0.5) globe.easeZoomToDefault(0.12);
   lastFramingScrollY = sy;
+  // The focus view's panel is the whole viewport: the globe fills it at any
+  // scroll position, nothing is clipped, and the controls keep their corner.
+  if (document.body.classList.contains("globe-focus")) {
+    applyGlobeFrame(null);
+    lastDockRect = null;
+    clipGlobe(null);
+    undockGlobeControls();
+    return;
+  }
   heroFrameEl = cachedEl(".hero-stage-frame", heroFrameEl);
   liveFrameEl = cachedEl(".live-stage-frame", liveFrameEl);
   const heroFrame = heroFrameEl;
@@ -3266,6 +3297,8 @@ function wire() {
   // the crosshair everywhere and hid the cursor over real UI). Gate on the stage
   // rectangles instead.
   const inAnyStage = (x: number, y: number): boolean => {
+    // The focus view shows the globe across the whole viewport.
+    if (document.body.classList.contains("globe-focus")) return true;
     const stages = document.querySelectorAll<HTMLElement>(".hero-stage-frame, .live-stage-frame");
     for (const s of stages) {
       const r = s.getBoundingClientRect();
