@@ -328,30 +328,38 @@ export class Globe {
     this.earthSphere = new THREE.Mesh(geo, this.earthMat);
     this.earth.add(this.earthSphere);
 
-    // graticule every 30 degrees
-    const grat = new THREE.Group();
+    // Graticule every 30 degrees, as one batch of line segments: one draw call
+    // for all 17 circles instead of one each.
     const gmat = new THREE.LineBasicMaterial({ color: 0x16414a, transparent: true, opacity: 0.5 });
-    for (let lat = -60; lat <= 60; lat += 30) grat.add(this.latCircle(lat, gmat));
-    for (let lon = 0; lon < 360; lon += 30) grat.add(this.lonCircle(lon, gmat));
-    this.earth.add(grat);
+    const segments: number[] = [];
+    const addPolyline = (pts: THREE.Vector3[]) => {
+      for (let i = 0; i < pts.length - 1; i++) {
+        segments.push(pts[i].x, pts[i].y, pts[i].z, pts[i + 1].x, pts[i + 1].y, pts[i + 1].z);
+      }
+    };
+    for (let lat = -60; lat <= 60; lat += 30) addPolyline(this.latCircle(lat));
+    for (let lon = 0; lon < 360; lon += 30) addPolyline(this.lonCircle(lon));
+    const grat = new THREE.BufferGeometry();
+    grat.setAttribute("position", new THREE.Float32BufferAttribute(segments, 3));
+    this.earth.add(new THREE.LineSegments(grat, gmat));
   }
 
-  private latCircle(latDeg: number, mat: THREE.Material): THREE.Line {
+  private latCircle(latDeg: number): THREE.Vector3[] {
     const pts: THREE.Vector3[] = [];
     const r = Math.cos(latDeg * DEG);
     const z = Math.sin(latDeg * DEG);
     for (let a = 0; a <= 360; a += 4) pts.push(new THREE.Vector3(r * Math.cos(a * DEG), r * Math.sin(a * DEG), z).multiplyScalar(1.001));
-    return new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat);
+    return pts;
   }
 
-  private lonCircle(lonDeg: number, mat: THREE.Material): THREE.Line {
+  private lonCircle(lonDeg: number): THREE.Vector3[] {
     const pts: THREE.Vector3[] = [];
     const lo = lonDeg * DEG;
     for (let a = -90; a <= 90; a += 4) {
       const la = a * DEG;
       pts.push(new THREE.Vector3(Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)).multiplyScalar(1.001));
     }
-    return new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat);
+    return pts;
   }
 
   // Coastlines from bundled Natural Earth land polygons, as glowing outlines.
