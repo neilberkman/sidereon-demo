@@ -485,9 +485,11 @@ export interface AbmfFiles {
   nav: Promise<ArrayBuffer>;
 }
 
+export const ABMF_NAV_URL = "/data/abmf_nav.rnx";
+
 export function fetchAbmfFiles(): AbmfFiles {
   const bytes = (url: string) => okFetch(url).then((r) => r.arrayBuffer());
-  const files = { obs: bytes("/data/abmf_obs.rnx"), nav: bytes("/data/abmf_nav.rnx") };
+  const files = { obs: bytes("/data/abmf_obs.rnx"), nav: bytes(ABMF_NAV_URL) };
   files.obs.catch(() => {});
   files.nav.catch(() => {});
   return files;

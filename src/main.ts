@@ -20,6 +20,7 @@ import {
   nowMicros,
   primeGroundTrack,
   fetchAbmfFiles,
+  ABMF_NAV_URL,
   loadSppData,
   solveSppConfigs,
   loadTecField,
@@ -385,17 +386,26 @@ async function boot() {
   // same bytes; each file is fetched once.
   const abmfFiles = fetchAbmfFiles();
   const sppLoad = loadSppData(abmfFiles);
-  const attitudeReady = abmfFiles.nav.then(
-    (nav) => observeApi.initAttitude(new Uint8Array(nav)),
-    (e) => {
-      throw new Error(`ABMF broadcast navigation unavailable: ${errorText(e)}`);
-    },
-  );
-  attitudeReady.catch(() => {}); // reported by the panel when it asks
-  showAttitudeSamples = setupAttitudePanel(async (satellite) => {
+  const attitudeInputs = (nav: Promise<ArrayBuffer>): Promise<void> => {
+    const ready = nav.then(
+      (bytes) => observeApi.initAttitude(new Uint8Array(bytes)),
+      (e) => {
+        throw new Error(`ABMF broadcast navigation unavailable: ${errorText(e)}`);
+      },
+    );
+    ready.catch(() => {}); // reported by the panel when it asks
+    return ready;
+  };
+  let attitudeReady = attitudeInputs(abmfFiles.nav);
+  showAttitudeSamples = setupAttitudePanel(async (satellite, onProgress, retry) => {
+    // A retry after the navigation file failed requests it once more.
+    if (retry && (await attitudeReady.then(() => false, () => true))) {
+      fetchLedger.allowRetry(ABMF_NAV_URL, window.location.href);
+      attitudeReady = attitudeInputs(okFetch(ABMF_NAV_URL).then((r) => r.arrayBuffer()));
+    }
     await attitudeReady;
-    return observeApi.attitudeDay(satellite);
-  });
+    return observeApi.attitudeDay(satellite, Comlink.proxy(onProgress));
+  }, (satellite) => void observeApi.wantAttitude(satellite).catch(() => {}));
 
   setupLazyExhibits();
   await Promise.allSettled([startSolve(sppLoad), startConstellation()]);
@@ -413,7 +423,10 @@ function engineUnavailable(err: unknown): void {
   rtkUnavailable(msg);
   tecUnavailable(msg);
   const status = document.getElementById("attitude-status");
-  if (status) status.textContent = msg;
+  if (status) {
+    status.textContent = msg;
+    status.classList.add("is-error");
+  }
 }
 
 async function startSolve(load: Promise<SppData>): Promise<void> {
