@@ -36,6 +36,8 @@
       <div class="hud-group hud-right">
         <span class="telem"><span class="label">UTC</span><span class="value clock" id="utc-clock">--:--:--</span></span>
         <span class="telem"><span class="label">SATS</span><span class="value" id="sat-count">---</span></span>
+        <button type="button" class="hud-guide" id="guide-open" data-guide-open aria-haspopup="dialog"
+          aria-label="Guide: quick start, plots and terms"><span aria-hidden="true">?</span> GUIDE</button>
         <a class="nav-link ghub" href="https://github.com/neilberkman/sidereon" target="_blank" rel="noopener">GitHub ↗</a>
       </div>
     </header>
@@ -147,6 +149,7 @@
               <div class="panel-head">
                 <i class="mark-observer" aria-hidden="true"></i>OBSERVER · LIVE SKYPLOT
                 <span class="sky-tag">REAL-TIME AZ / EL · TOPOCENTRIC LOOK ANGLES</span>
+                <button type="button" class="explain" data-guide="plot-skyplot" aria-label="How to read the skyplot" title="How to read the skyplot">?</button>
                 <button class="maximize" data-panel="sky" title="Expand" aria-label="Expand skyplot">⤢</button>
               </div>
               <div class="panel-body sky-feature-body">
@@ -171,6 +174,7 @@
               <div class="panel-head">
                 <i class="mark-station" aria-hidden="true"></i>SOLVE · REAL IGS STATION ABMF (GUADELOUPE)
                 <span class="net-pill" id="net-pill" title="HTTP requests since the page finished loading">LOADING</span>
+                <button type="button" class="explain" data-guide="plot-solve" aria-label="How to read the solve scatter" title="How to read the solve scatter">?</button>
                 <button class="maximize" data-panel="solve" title="Expand" aria-label="Expand solve panel">⤢</button>
               </div>
               <div class="panel-body">
@@ -219,6 +223,7 @@
             <section class="panel live-panel" id="legend-panel">
               <div class="panel-head">
                 <span class="dot"></span>CONSTELLATION
+                <button type="button" class="explain" data-guide="plot-globe" aria-label="How to read the globe" title="How to read the globe">?</button>
                 <button class="maximize" data-panel="globe" title="Expand" aria-label="Expand globe view">⤢</button>
               </div>
               <div class="panel-body" id="legend-body"></div>
@@ -236,6 +241,7 @@
               <div class="panel-head">
                 <span class="dot"></span>IONEX · VERTICAL TEC
                 <label class="toggle"><input type="checkbox" id="tec-toggle" disabled /><span></span></label>
+                <button type="button" class="explain" data-guide="plot-tec" aria-label="How to read the TEC map" title="How to read the TEC map">?</button>
                 <button class="maximize" data-panel="tec" title="Expand" aria-label="Expand TEC map">⤢</button>
               </div>
               <div class="panel-body">
@@ -251,6 +257,7 @@
           <section class="panel live-panel attitude-panel" id="attitude-panel">
             <div class="panel-head">
               <span class="dot amber"></span>GNSS ATTITUDE · GPS YAW
+                <button type="button" class="explain" data-guide="plot-attitude" aria-label="How to read the attitude chart" title="How to read the attitude chart">?</button>
               <button class="maximize" data-panel="attitude" title="Expand" aria-label="Expand GNSS attitude">⤢</button>
             </div>
             <div class="panel-body" id="attitude-home">
@@ -282,6 +289,7 @@
             <div class="panel-head">
               <span class="dot amber"></span>TRACK CLEANUP · LIVE PHONE DRIVE
               <span class="net-pill" id="track-net-pill">LOADING</span>
+                <button type="button" class="explain" data-guide="plot-track" aria-label="How to read the track cleanup plot" title="How to read the track cleanup plot">?</button>
             </div>
             <div class="panel-body track-body">
               <div class="track-stage">
@@ -319,6 +327,7 @@
             <div class="panel-head">
               <span class="dot amber"></span>RTK - MILLIMETER BASELINE, CLIENT-SIDE
               <span class="net-pill" id="rtk-net-pill">LOADING</span>
+                <button type="button" class="explain" data-guide="plot-rtk" aria-label="How to read the RTK plot" title="How to read the RTK plot">?</button>
             </div>
             <div class="panel-body rtk-body">
               <div class="rtk-stage">
@@ -374,6 +383,7 @@
               <div class="panel-head">
                 <span class="dot"></span>COVERAGE · SATELLITES IN VIEW
                 <span class="net-pill" id="coverage-net-pill">LOADING</span>
+                <button type="button" class="explain" data-guide="plot-coverage" aria-label="How to read the coverage map" title="How to read the coverage map">?</button>
               </div>
               <div class="panel-body">
                 <div class="subhead">VISIBLE-SATELLITE COUNT ACROSS THE GLOBE · NOW</div>
@@ -566,6 +576,18 @@
         <svg viewBox="0 0 16 16" aria-hidden="true"><path class="gz-pause" d="M4 3h3v10H4zM9 3h3v10H9z" /><path class="gz-play" d="M5 3l8 5-8 5z" /></svg>
       </button>
     </div>
+
+    <!-- The guide: opened on demand from the bar, and at a plot from its "?". -->
+    <dialog class="guide" id="guide" aria-labelledby="guide-title">
+      <div class="guide-card">
+        <div class="overlay-head">
+          <span class="dot"></span>
+          <h2 id="guide-title">GUIDE · QUICK START, PLOTS AND TERMS</h2>
+          <button type="button" class="overlay-close" id="guide-close" aria-label="Close the guide">ESC ✕</button>
+        </div>
+        <div class="guide-body" id="guide-body"></div>
+      </div>
+    </dialog>
 
     <div class="err-toast" id="err-toast" hidden></div>
     <div id="crosshair" aria-hidden="true"></div>

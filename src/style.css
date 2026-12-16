@@ -355,6 +355,117 @@ body.over-globe.globe-dragging #crosshair {
   background: rgba(53, 224, 216, 0.12);
   box-shadow: 0 0 14px rgba(53, 224, 216, 0.25);
 }
+.hud-guide,
+.nav-link,
+.badge {
+  white-space: nowrap;
+}
+.hud-guide {
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  color: var(--text);
+  font: 12px var(--mono);
+  letter-spacing: 0.1em;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+.hud-guide span {
+  color: var(--cyan);
+  font-weight: 600;
+}
+.hud-guide:hover {
+  background: rgba(53, 224, 216, 0.12);
+}
+
+/* ---- guide dialog ---- */
+/* A quick-start step scrolls its target clear of the fixed bar. */
+#observer-pair,
+#solve-panel,
+#rtk-panel,
+#interfaces {
+  scroll-margin-top: 64px;
+}
+abbr[title] {
+  text-decoration: underline dotted rgba(53, 224, 216, 0.6);
+  text-underline-offset: 3px;
+  cursor: help;
+}
+.guide {
+  width: min(760px, calc(100% - 32px));
+  max-height: calc(100% - 96px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  background: var(--panel-solid);
+  color: var(--text);
+  box-shadow: 0 0 60px rgba(0, 0, 0, 0.7);
+}
+.guide::backdrop {
+  background: rgba(3, 5, 9, 0.78);
+}
+.guide[open] {
+  display: flex;
+}
+.guide-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: calc(100vh - 96px);
+}
+.guide h2 {
+  margin: 0;
+  font: inherit;
+}
+.guide-body {
+  overflow: auto;
+  padding: 6px 22px 22px;
+  font: 13px/1.6 var(--mono);
+}
+.guide-body h3 {
+  margin: 20px 0 10px;
+  color: var(--cyan);
+  font: 600 12px var(--cond);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+.guide-steps {
+  margin: 0;
+  padding-left: 22px;
+}
+.guide-steps li {
+  margin: 0 0 8px;
+}
+.guide-step {
+  color: var(--text);
+}
+.guide-step b {
+  color: #eafcff;
+  margin-right: 6px;
+}
+.guide-step:hover b {
+  color: var(--cyan);
+}
+.guide-list {
+  margin: 0;
+}
+.guide-list dt {
+  color: #eafcff;
+  font-weight: 600;
+  margin-top: 10px;
+}
+.guide-list dt span {
+  color: var(--muted);
+  font-weight: 400;
+  margin-left: 6px;
+}
+.guide-list dt.is-current {
+  color: var(--amber);
+}
+.guide-list dd {
+  margin: 2px 0 0;
+  color: var(--text);
+}
 
 /* ---- page flow ---- */
 main {
@@ -962,6 +1073,30 @@ main {
   background: rgba(53, 224, 216, 0.14);
   border-color: var(--cyan);
   box-shadow: 0 0 12px rgba(53, 224, 216, 0.3);
+}
+/* "?" in a plot's header: opens the guide at that plot. */
+.explain {
+  margin-left: auto;
+  background: transparent;
+  border: 1px solid var(--line-soft);
+  color: var(--cyan);
+  font: 600 12px/1 var(--mono);
+  width: 24px;
+  height: 22px;
+  border-radius: 2px;
+  cursor: help;
+  transition: all 0.16s;
+}
+.explain:hover {
+  background: rgba(53, 224, 216, 0.14);
+  border-color: var(--cyan);
+}
+.net-pill + .explain,
+.panel-head .toggle + .explain {
+  margin-left: 10px;
+}
+.explain + .maximize {
+  margin-left: 8px;
 }
 .panel-body {
   padding: 14px 14px 16px;
@@ -2465,10 +2600,15 @@ body.globe-focus .overlay-card {
     grid-template-columns: 1fr;
     gap: 40px;
   }
-  /* The section nav stays in the bar down to 720 px: tighter gaps and a less
-     tracked wordmark make room once the telemetry is hidden. */
+  /* The section nav and the guide button stay in the bar down to 720 px:
+     tighter gaps and a less tracked wordmark make room once the telemetry, the
+     version and the WASM badge are hidden (the hero stage states WASM LIVE). */
   #hud {
     padding: 0 16px;
+  }
+  .ver,
+  .badge {
+    display: none;
   }
   .hud-group {
     gap: 10px;
