@@ -46,7 +46,9 @@ vertical TEC and a representative slant delay.
 The globe's controls sit in the corner of the stage it is docked in: zoom,
 reset, and a static mode that stops the rotation and the other continuous
 motion. Static mode is on by default for visitors who prefer reduced motion.
-While zoomed in, the globe is clipped to its stage. The hero marks your observer
+While zoomed in, the globe is clipped to its stage. The expanded globe view
+shows the globe alone across the window, unclipped, with the controls in the
+bottom-right corner. The hero marks your observer
 (amber ring) apart from ABMF, the station its solve uses (cyan diamond). The
 GUIDE button in the bar opens a quick start, an explanation of each plot (also
 reached from the plot's "?"), and a glossary of the terms the page uses.
@@ -111,7 +113,8 @@ another satellite is picked, and a retry after the navigation file fails.
 800 px and 1440 px for an 11 px floor (12 px for the nav and controls) and WCAG
 AA contrast. `scripts/verify-globe.mjs` checks the clip of the zoomed globe
 while the page scrolls, the controls' placement, the cursor states, the static
-mode and the hero's observer line. `scripts/verify-guide.mjs` checks the guide.
+mode, the expanded globe view and the hero's observer line.
+`scripts/verify-guide.mjs` checks the guide.
 
 Data attribution: CelesTrak, IGS / CODE, AIUB, IERS, Natural Earth.
 MIT licensed.

@@ -1067,7 +1067,9 @@ main {
   height: 22px;
   border-radius: 2px;
   cursor: pointer;
-  transition: all 0.16s;
+  /* Not `all`: a transition on visibility would keep the button hidden for a
+     moment after the globe focus view closes, and refuse keyboard focus then. */
+  transition: background 0.16s, border-color 0.16s, box-shadow 0.16s;
 }
 .maximize:hover {
   background: rgba(53, 224, 216, 0.14);
@@ -2299,6 +2301,12 @@ body.globe-focus #overlay {
 }
 body.globe-focus .overlay-card {
   pointer-events: auto;
+}
+/* The focus view shows the globe by itself behind its card: the page under it
+   is hidden (it keeps its layout and scroll position), so the whole window
+   shows the globe and passes drags and clicks to it. */
+body.globe-focus main {
+  visibility: hidden;
 }
 @keyframes fade {
   from { opacity: 0; }

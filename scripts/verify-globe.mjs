@@ -12,7 +12,11 @@
 //       often and the main thread does less work; pressing it again resumes
 //       the rotation. A visitor who prefers reduced motion starts static;
 //   (e) the hero shows the observer you picked apart from the ABMF station the
-//       hero solve uses, and follows a new observer.
+//       hero solve uses, and follows a new observer;
+//   (f) the focus view ("Expand globe view"), opened from the constellation
+//       panel: keyboard focus moves into its card, the controls are on screen
+//       and on top, and zoomed in, the globe still fills the window, unclipped,
+//       and takes input across it; closing it returns keyboard focus.
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium } from "playwright";
@@ -207,6 +211,60 @@ try {
     await page.waitForTimeout(1200);
     assert.ok(Math.abs((await state(page)).azimuthRad - b0) > 1e-3, `${width}px: rotation did not resume`);
 
+    // (f) the focus view, opened with the constellation panel centered.
+    await page.locator("#legend-panel").evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      window.scrollBy(0, r.top + r.height / 2 - window.innerHeight / 2);
+    });
+    await page.waitForTimeout(300);
+    await page.getByRole("button", { name: "Expand globe view" }).click();
+    await page.locator("#overlay").waitFor({ state: "visible" });
+    await page.waitForFunction(() => document.body.classList.contains("globe-focus"));
+    const focusedOnOpen = await page.evaluate(() => document.activeElement?.id);
+    const settle = async () => {
+      const f = (await state(page)).frames;
+      await page.waitForFunction((n) => window.__sidereonGlobe.state().frames >= n + 2, f);
+    };
+    await settle();
+    const card = await rect(page, "#overlay .overlay-card");
+    const topmost = (x, y, selector) =>
+      page.evaluate(([px, py, sel]) => {
+        const hit = document.elementFromPoint(px, py)?.closest(sel);
+        return hit ? hit.id || hit.tagName : null;
+      }, [x, y, selector]);
+    for (const id of ["gz-in", "gz-out", "gz-reset", "gz-motion"]) {
+      const b = await rect(page, `#${id}`);
+      assert.ok(b.left >= 0 && b.right <= width && b.top >= 0 && b.bottom <= 900, `${width}px focus: #${id} off screen at ${JSON.stringify(b)}`);
+      assert.equal(await topmost(b.left + b.width / 2, b.top + b.height / 2, "#globe-zoom button"), id, `${width}px focus: #${id} is covered`);
+    }
+    await page.locator("#gz-in").click();
+    await page.locator("#gz-in").click();
+    await page.waitForFunction(() => window.__sidereonGlobe.state().zoomedIn === 1);
+    await settle();
+    const focusClip = await clipEdges(page);
+    assert.equal(focusClip, null, `${width}px focus: the zoomed globe is clipped to ${JSON.stringify(focusClip)}`);
+    // Points across the window beside the card reach the globe.
+    const misses = [];
+    for (const y of [200, 450, 750]) {
+      for (const t of [0.1, 0.5, 0.9]) {
+        const x = Math.round(t * (card.left - 20));
+        if ((await topmost(x, y, "#globe-host")) !== "globe-host") misses.push([x, y]);
+      }
+    }
+    assert.deepEqual(misses, [], `${width}px focus: these points do not reach the zoomed globe`);
+    assert.equal(focusedOnOpen, "overlay-close", `${width}px focus: keyboard focus not in the card on open`);
+    // The cursor states hold across the focus view.
+    await page.mouse.move(Math.round(0.5 * (card.left - 20)), 450);
+    assert.ok(await page.evaluate(() => /\bover-(globe|stage)\b/.test(document.body.className)), `${width}px focus: no cursor state over the globe`);
+    await page.screenshot({ path: `${OUT}/globe-focus-zoomed-${width}.png` });
+    r.focus = { controls: "on screen", zoomedClip: "none" };
+    await page.keyboard.press("Escape");
+    await page.locator("#overlay").waitFor({ state: "hidden" });
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Expand globe view", `${width}px focus: keyboard focus not returned`);
+    // Closed, the controls dock into a stage frame again.
+    await page.waitForFunction(() => document.getElementById("globe-zoom").classList.contains("docked"));
+    await page.mouse.move(5, 5);
+
     assert.deepEqual(errors, [], `${width}px: page errors`);
     await page.close();
   }
@@ -226,4 +284,4 @@ try {
   await browser.close();
 }
 for (const [width, r] of Object.entries(report)) console.log(width, JSON.stringify(r));
-console.log("Globe clip, controls, cursors, static mode and hero observer verified at 800 and 1440 px.");
+console.log("Globe clip, controls, cursors, static mode, focus view and hero observer verified at 800 and 1440 px.");
