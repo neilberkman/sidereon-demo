@@ -2865,7 +2865,8 @@ function positionLiveReadout(globeCenterY: number, frameRect: DOMRect): void {
   let top = globeCenterY - frameRect.top + radiusPx + 14;
   top = Math.min(top, frameRect.height - rh - 12);
   top = Math.max(top, 12);
-  if (Math.abs(top - lastLiveReadoutTop) > 0.5) {
+  // (NaN before the first placement, so compare with <= to place it then too.)
+  if (!(Math.abs(top - lastLiveReadoutTop) <= 0.5)) {
     lastLiveReadoutTop = top;
     readout.style.top = `${top}px`;
   }
