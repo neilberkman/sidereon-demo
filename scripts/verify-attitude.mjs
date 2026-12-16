@@ -8,6 +8,57 @@ assert.ok(base, "Set BASE to the site URL.");
 const out = process.env.ATTITUDE_SCREEN_DIR || "screenshots";
 mkdirSync(out, { recursive: true });
 
+// The attitude chart and its progress line, read in one task so the two agree.
+// `band` is the MODE band's middle pixel row, with the plot's left and right
+// edges in canvas pixels, as drawChart lays them out.
+function readChart(canvas) {
+  const box = canvas.getBoundingClientRect();
+  const scale = canvas.width / box.width;
+  const top = 25;
+  const bottom = box.height - 27;
+  const row = Math.round((top + (bottom - top) * 0.64 + 13) * scale);
+  const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+  const bar = document.getElementById("attitude-progress-bar");
+  return {
+    max: bar.max,
+    value: bar.value,
+    text: document.getElementById("attitude-progress-text").textContent,
+    status: document.getElementById("attitude-status").textContent,
+    drawn: pixels.some((value, i) => i % 4 === 3 && value > 0),
+    band: {
+      scale,
+      left: 48 * scale,
+      right: (box.width - 20) * scale,
+      row: Array.from(pixels.subarray(row * canvas.width * 4, (row + 1) * canvas.width * 4)),
+    },
+  };
+}
+
+// The MODE band's colour at each of `seconds` (past 00:00 UTC), and how many of
+// its pixels more than 2 px after `after` seconds carry a mode colour.
+const NOMINAL = "#597e87";
+const SHADOW = "#e789a8";
+const MODE_COLOURS = new Set([NOMINAL, "#ffbd66", "#a7a8ff", SHADOW, "#9bd678", "#d8a181"]);
+function modeBand({ scale, left, right, row }, seconds, after) {
+  const column = (second) => left + (second / 86400) * (right - left);
+  const colour = (c) => {
+    const i = c * 4;
+    if (row[i + 3] === 0) return "none";
+    return `#${[0, 1, 2].map((k) => row[i + k].toString(16).padStart(2, "0")).join("")}`;
+  };
+  let painted = 0;
+  if (after !== undefined) {
+    for (let c = Math.ceil(column(after) + 2 * scale); c < Math.floor(right); c++) {
+      if (MODE_COLOURS.has(colour(c))) painted++;
+    }
+  }
+  return { at: seconds.map((second) => colour(Math.floor(column(second)))), painted };
+}
+const utcSeconds = (text) => {
+  const [, hh, mm] = text.match(/(\d\d):(\d\d) UTC$/) ?? [];
+  return Number(hh) * 3600 + Number(mm) * 60;
+};
+
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
@@ -35,24 +86,20 @@ try {
   // how many of the day's epochs are done, and draws the epochs it has.
   const progress = page.locator("#attitude-progress");
   await page.waitForFunction(() => document.getElementById("attitude-progress-bar").value >= 8, undefined, { timeout: 60000 });
-  const midway = await page.evaluate(() => {
-    const bar = document.getElementById("attitude-progress-bar");
-    const canvas = document.getElementById("attitude-chart");
-    const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
-    return {
-      max: bar.max,
-      value: bar.value,
-      text: document.getElementById("attitude-progress-text").textContent,
-      status: document.getElementById("attitude-status").textContent,
-      drawn: pixels.some((value, i) => i % 4 === 3 && value > 0),
-    };
-  });
+  const midway = await chart.evaluate(readChart);
   assert.equal(midway.max, 145);
   assert.ok(midway.value > 0 && midway.value < 145, `progress ${midway.value} of 145`);
   assert.match(midway.text, /^Evaluating the BLOCK IIF yaw law · epoch \d+ of 145 · \d\d:\d\d UTC$/);
   assert.equal(midway.status, "Computing G09 attitude…");
   assert.ok(midway.drawn, "the epochs computed so far are drawn");
   assert.ok(await progress.isVisible());
+  // The MODE band covers the epochs computed so far and stops at the last one:
+  // no mode is shown for the rest of the day.
+  const last = utcSeconds(midway.text);
+  assert.ok(last < 18 * 3600, `G09 reached ${midway.text} before the check`);
+  const partialBand = modeBand(midway.band, [last / 2, 20 * 3600, 23.5 * 3600], last);
+  assert.deepEqual(partialBand.at, [NOMINAL, "none", "none"], `band at ${midway.text}`);
+  assert.equal(partialBand.painted, 0, `band painted past ${midway.text}`);
 
   // Picking another satellite stops G09's day. G11's law has no turns to solve,
   // so its day takes well under a second once it has the worker to itself; it
@@ -74,6 +121,9 @@ try {
     const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
     return pixels.some((value, i) => i % 4 === 3 && value > 0);
   }));
+  // The finished day's band runs to 24:00, with the evening shadow pass.
+  const finished = modeBand((await chart.evaluate(readChart)).band, [3 * 3600, 19.5 * 3600, 23.5 * 3600, 23 * 3600 + 50 * 60]);
+  assert.deepEqual(finished.at, [NOMINAL, SHADOW, NOMINAL, NOMINAL]);
   await panel.screenshot({ path: join(out, "attitude.png") });
 
   await expand.click();

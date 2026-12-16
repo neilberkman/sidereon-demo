@@ -104,7 +104,8 @@ them until the attitude panel has drawn, and answers the ABMF observation file
 with 404; each time the attitude panel must draw G09 from one request for the
 navigation file, with no uncaught page error. The first two cases also switch
 the sub-solar toggle on and off before the globe exists.
-`scripts/verify-attitude.mjs` also checks the attitude progress, the stop when
+`scripts/verify-attitude.mjs` also checks the attitude progress, that the mode
+band of a day still computing stops at its last computed epoch, the stop when
 another satellite is picked, and a retry after the navigation file fails.
 `scripts/verify-readability.mjs` checks every text run and canvas label at
 800 px and 1440 px for an 11 px floor (12 px for the nav and controls) and WCAG
