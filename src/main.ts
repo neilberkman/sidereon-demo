@@ -51,6 +51,7 @@ import type {
 } from "./worker";
 import { Globe } from "./globe";
 import { setupAttitudePanel } from "./attitude-panel";
+import { setupGuide } from "./guide";
 import { Skyplot, type SkyPoint, type SkyArc } from "./skyplot";
 import { CONSTELLATION, turbo, turboCss, type Constellation } from "./colors";
 import {
@@ -3351,6 +3352,7 @@ function wire() {
   buildValidation();
   buildFooterInstall();
   setupObservers();
+  setupGuide();
 }
 
 window.addEventListener("DOMContentLoaded", () => {

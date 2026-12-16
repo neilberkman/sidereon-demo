@@ -21,6 +21,7 @@
     "src/snippets.ts",
     "src/vite-env.d.ts",
     "src/net-ledger.ts",
+    "src/guide.ts",
     "tests/**/*.ts"
   ]
 }
