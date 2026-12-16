@@ -28,7 +28,7 @@
   --glo: #ff6b6b;
   --bds: #5ef2a0;
   --text: #cfe9ec;
-  --muted: #5c7a80;
+  --muted: #7d9aa0;
   --mono: "IBM Plex Mono", ui-monospace, monospace;
   --cond: "IBM Plex Sans Condensed", var(--mono);
   --maxw: 1120px;
@@ -262,14 +262,14 @@ body.over-globe.globe-focus #crosshair {
 }
 .ver {
   color: var(--cyan);
-  font-size: 10px;
+  font-size: 11px;
 }
 .badge {
   border: 1px solid var(--line);
   padding: 2px 7px;
   border-radius: 2px;
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.12em;
 }
 .badge.hot {
@@ -285,7 +285,7 @@ body.over-globe.globe-focus #crosshair {
 }
 .telem .label {
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.16em;
 }
 .telem .value {
@@ -299,7 +299,7 @@ body.over-globe.globe-focus #crosshair {
 }
 .nav-link {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.1em;
   padding: 4px 2px;
   transition: color 0.18s;
@@ -483,7 +483,7 @@ main {
 }
 .install-from {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
@@ -533,7 +533,7 @@ main {
   padding: 11px 13px;
   font-family: var(--cond);
   font-weight: 600;
-  font-size: 10.5px;
+  font-size: 11.5px;
   letter-spacing: 0.16em;
 }
 .stage-live {
@@ -566,7 +566,7 @@ main {
 }
 .hr-label {
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.2em;
   margin-bottom: 7px;
   text-transform: uppercase;
@@ -614,7 +614,7 @@ main {
   font-style: normal;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  font-size: 9px;
+  font-size: 11px;
   margin-right: 6px;
 }
 .hr-stats b {
@@ -624,7 +624,7 @@ main {
 .hr-sats {
   margin-top: 10px;
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
@@ -641,7 +641,7 @@ main {
   padding-top: 9px;
   border-top: 1px solid var(--line-soft);
   color: var(--cyan-dim);
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
@@ -658,7 +658,7 @@ main {
   left: 50%;
   transform: translateX(-50%);
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.34em;
   pointer-events: auto;
   animation: nudge 2.4s ease-in-out infinite;
@@ -765,8 +765,8 @@ main {
   box-shadow: 0 0 14px rgba(53, 224, 216, 0.35);
 }
 .lang-pill .lp-tag {
-  font-size: 10px;
-  opacity: 0.6;
+  font-size: 12px;
+  opacity: 0.85;
 }
 .lang-switch-lg .lang-pill {
   font-size: 13px;
@@ -877,7 +877,7 @@ main {
   padding: 7px 12px;
   border-top: 1px solid var(--line-soft);
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.14em;
 }
 
@@ -912,7 +912,7 @@ main {
 }
 .cap-pill {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.08em;
   color: var(--muted);
   background: transparent;
@@ -947,13 +947,13 @@ main {
 }
 .code-cap {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.02em;
 }
 .code-registry {
   margin-left: auto;
   color: var(--cyan);
-  font-size: 10.5px;
+  font-size: 11.5px;
   letter-spacing: 0.04em;
   white-space: nowrap;
 }
@@ -1135,7 +1135,7 @@ main {
 .net-pill {
   margin-left: auto;
   font-family: var(--mono);
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.1em;
   color: var(--ink);
   background: var(--cyan);
@@ -1178,7 +1178,7 @@ main {
 }
 .llh-cell .k {
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.18em;
 }
 .llh-cell .v {
@@ -1219,7 +1219,7 @@ main {
   gap: 6px;
   flex-wrap: wrap;
   margin: 2px 0 14px;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.04em;
 }
 .trace .tr-node {
@@ -1257,7 +1257,7 @@ main {
   border: 1px solid var(--line-soft);
   background: rgba(5, 7, 13, 0.76);
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.1em;
 }
 .solve-scatter-key span {
@@ -1287,7 +1287,7 @@ main {
 }
 .subhead {
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.18em;
   margin: 16px 0 8px;
   border-top: 1px solid var(--line-soft);
@@ -1313,7 +1313,7 @@ main {
 }
 .ctl-label {
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.18em;
   text-transform: uppercase;
 }
@@ -1324,7 +1324,7 @@ main {
 }
 .ctl-hint {
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.06em;
   font-variant-numeric: tabular-nums;
 }
@@ -1343,7 +1343,7 @@ main {
   border: 0;
   color: var(--muted);
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.1em;
   padding: 7px 4px;
   cursor: pointer;
@@ -1441,7 +1441,7 @@ main {
 .cmp-row.cmp-head .v {
   color: var(--cyan);
   letter-spacing: 0.1em;
-  font-size: 10px;
+  font-size: 11px;
 }
 .cmp-row.cmp-head .v.amber {
   color: var(--amber);
@@ -1501,7 +1501,7 @@ main {
   color: var(--cyan-dim);
   font-family: var(--mono);
   font-weight: 400;
-  font-size: 9.5px;
+  font-size: 11px;
   letter-spacing: 0.12em;
   text-transform: none;
   margin-left: 12px;
@@ -1572,7 +1572,7 @@ main {
   padding-top: 11px;
   border-top: 1px solid var(--line-soft);
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.55;
   letter-spacing: 0.03em;
 }
@@ -1588,7 +1588,7 @@ main {
   grid-template-columns: 1fr 1fr;
   gap: 4px 12px;
   margin: 8px 0;
-  font-size: 10.5px;
+  font-size: 11.5px;
 }
 .obs-stats .k {
   color: var(--muted);
@@ -1610,7 +1610,7 @@ main {
   display: grid;
   grid-template-columns: 36px 1fr auto;
   gap: 7px;
-  font-size: 10.5px;
+  font-size: 11.5px;
   align-items: center;
   font-variant-numeric: tabular-nums;
 }
@@ -1625,7 +1625,7 @@ main {
 }
 .muted {
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 11.5px;
 }
 .legend-row {
   display: flex;
@@ -1705,7 +1705,7 @@ main {
   border: 1px solid var(--line-soft);
 }
 .tec-stats {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--muted);
   letter-spacing: 0.08em;
   display: flex;
@@ -1771,7 +1771,7 @@ main {
   border: 1px solid var(--line-soft);
   background: rgba(5, 7, 13, 0.76);
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.1em;
 }
 .rtk-legend {
@@ -1785,7 +1785,7 @@ main {
   border: 1px solid var(--line-soft);
   background: rgba(5, 7, 13, 0.76);
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.1em;
 }
 .track-legend span {
@@ -1873,7 +1873,7 @@ main {
   background: var(--panel-solid);
   color: var(--cyan);
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.1em;
   cursor: pointer;
 }
@@ -1889,7 +1889,7 @@ main {
   border: 1px solid var(--line);
   border-radius: 2px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.1em;
 }
 .rtk-status-badge.fixed {
@@ -1930,7 +1930,7 @@ main {
   padding-top: 9px;
   border-top: 1px solid var(--line-soft);
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.1em;
   line-height: 1.45;
 }
@@ -1939,7 +1939,7 @@ main {
   padding-top: 9px;
   border-top: 1px solid var(--line-soft);
   color: var(--muted);
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.1em;
   line-height: 1.45;
 }
@@ -2110,7 +2110,7 @@ body.globe-focus .overlay-card {
   border: 1px solid var(--line);
   color: var(--cyan);
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.1em;
   padding: 5px 10px;
   border-radius: 2px;
@@ -2140,7 +2140,7 @@ body.globe-focus .overlay-card {
 }
 .ov-sub {
   color: var(--muted);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 0.18em;
   text-transform: uppercase;
   margin-bottom: 12px;
@@ -2166,7 +2166,7 @@ body.globe-focus .overlay-card {
   color: var(--cyan);
   font-weight: 500;
   letter-spacing: 0.08em;
-  font-size: 10px;
+  font-size: 11px;
 }
 .ov-table th.amber {
   color: var(--amber);
@@ -2191,7 +2191,7 @@ body.globe-focus .overlay-card {
   margin-top: 18px;
   padding-top: 12px;
   border-top: 1px solid var(--line-soft);
-  font-size: 10.5px;
+  font-size: 11.5px;
   line-height: 1.6;
   color: var(--muted);
   letter-spacing: 0.02em;
@@ -2370,8 +2370,16 @@ body.globe-focus .overlay-card {
     grid-template-columns: 1fr;
     gap: 40px;
   }
-  .hud-center {
-    display: none;
+  /* The section nav stays in the bar down to 720 px: tighter gaps and a less
+     tracked wordmark make room once the telemetry is hidden. */
+  #hud {
+    padding: 0 16px;
+  }
+  .hud-group {
+    gap: 10px;
+  }
+  .brand {
+    letter-spacing: 0.22em;
   }
   .telem {
     display: none;
@@ -2384,6 +2392,12 @@ body.globe-focus .overlay-card {
   .if-controls {
     flex-direction: column;
     align-items: stretch;
+  }
+}
+
+@media (max-width: 720px) {
+  .hud-center {
+    display: none;
   }
 }
 
@@ -2435,7 +2449,7 @@ body.globe-focus .overlay-card {
   border: 1px solid var(--line);
   color: var(--muted);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.1em;
   padding: 3px 11px;
   border-radius: 2px;
@@ -2476,7 +2490,7 @@ body.globe-focus .overlay-card {
 .lab-field label {
   flex: 0 0 78px;
   font-family: var(--mono);
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.12em;
   color: var(--muted);
 }
@@ -2487,7 +2501,7 @@ body.globe-focus .overlay-card {
   border: 1px solid var(--line);
   color: var(--text);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.04em;
   padding: 6px 8px;
   border-radius: 2px;
@@ -2516,7 +2530,7 @@ body.globe-focus .overlay-card {
   width: 100%;
   border-collapse: collapse;
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 11.5px;
 }
 .coe-table th,
 .coe-table td {
@@ -2565,14 +2579,14 @@ body.globe-focus .overlay-card {
 }
 .term-label {
   font-family: var(--mono);
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.12em;
   color: var(--text);
 }
 .term-readout {
   margin-left: auto;
   font-family: var(--mono);
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.06em;
   color: var(--muted);
   text-align: right;

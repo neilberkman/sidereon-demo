@@ -133,8 +133,8 @@ export class Skyplot {
       ctx.lineWidth = el === 0 ? 1.4 : 1;
       ctx.stroke();
       if (el > 0 && el < 90) {
-        ctx.fillStyle = "rgba(120,200,205,0.5)";
-        ctx.font = `${small ? 8 : 9}px 'IBM Plex Mono', monospace`;
+        ctx.fillStyle = "#8fc3c7";
+        ctx.font = "11px 'IBM Plex Mono', monospace";
         ctx.fillText(`${el}°`, cx + 1, cy - r - 1);
       }
     }
@@ -156,7 +156,7 @@ export class Skyplot {
       ctx.stroke();
     }
     ctx.fillStyle = "rgba(150,220,225,0.8)";
-    ctx.font = `${small ? 10 : 12}px 'IBM Plex Sans Condensed', monospace`;
+    ctx.font = `${small ? 11 : 12}px 'IBM Plex Sans Condensed', monospace`;
     for (const [a, t] of [[0, "N"], [90, "E"], [180, "S"], [270, "W"]] as [number, string][]) {
       const ang = (a - 90) * (Math.PI / 180);
       ctx.fillText(t, cx + Math.cos(ang) * (R + (small ? 9 : 12)), cy + Math.sin(ang) * (R + (small ? 9 : 12)));
@@ -213,7 +213,7 @@ export class Skyplot {
       // label
       if (p.el > 12 && !small) {
         ctx.fillStyle = "rgba(224,244,246,0.9)";
-        ctx.font = "8px 'IBM Plex Mono', monospace";
+        ctx.font = "11px 'IBM Plex Mono', monospace";
         ctx.textAlign = "center";
         ctx.fillText(p.prn, x, y - core - 6);
       }

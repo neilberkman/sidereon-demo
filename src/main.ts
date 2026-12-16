@@ -1171,7 +1171,7 @@ function drawSolveScatterCanvas(canvas: HTMLCanvasElement, points: SolveScatterP
     outer *
     (Math.log10(Math.max(errorM, floorM) / floorM) / Math.log10(topM / floorM));
 
-  ctx.font = "10px IBM Plex Mono, monospace";
+  ctx.font = "11px IBM Plex Mono, monospace";
   ctx.lineWidth = 1;
   for (const ring of rings) {
     const r = radiusFor(ring);
@@ -1179,7 +1179,7 @@ function drawSolveScatterCanvas(canvas: HTMLCanvasElement, points: SolveScatterP
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.fillStyle = "rgba(92, 122, 128, 0.8)";
+    ctx.fillStyle = "#7d9aa0";
     ctx.fillText(`${ring} m`, cx + 4, cy - r + 11);
   }
   ctx.strokeStyle = "rgba(53, 224, 216, 0.36)";
@@ -1190,7 +1190,7 @@ function drawSolveScatterCanvas(canvas: HTMLCanvasElement, points: SolveScatterP
   ctx.lineTo(cx, cy + 11);
   ctx.stroke();
 
-  ctx.fillStyle = "rgba(92, 122, 128, 0.85)";
+  ctx.fillStyle = "#7d9aa0";
   ctx.fillText("HEADER POSITION AT CENTER · LOG RADIAL", 10, 17);
   ctx.fillText("E", rect.width - 18, cy - 6);
   ctx.fillText("N", cx + 6, 14);
@@ -1835,10 +1835,10 @@ function drawRtkCanvas(progress = 1): void {
   ctx.moveTo(cx, cy - 12);
   ctx.lineTo(cx, cy + 12);
   ctx.stroke();
-  ctx.font = "10px IBM Plex Mono, monospace";
-  ctx.fillStyle = "rgba(207, 233, 236, 0.72)";
+  ctx.font = "11px IBM Plex Mono, monospace";
+  ctx.fillStyle = "rgba(207, 233, 236, 0.85)";
   ctx.fillText("ITRF TRUTH", cx + 15, cy - 9);
-  ctx.fillStyle = "rgba(92, 122, 128, 0.88)";
+  ctx.fillStyle = "#7d9aa0";
   ctx.fillText(`${(maxErr * 1000).toFixed(1)} mm dX/dY`, 10, 17);
 
   if (!rtkResult || rtkConvergence.length === 0) return;
