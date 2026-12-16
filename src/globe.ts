@@ -25,6 +25,7 @@ import type { TecField } from "./engine";
 
 const SCALE = 1 / EARTH_RADIUS_KM; // km -> scene units (Earth radius = 1)
 const DEG = Math.PI / 180;
+const EARTH_SPHERE = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 1);
 
 interface RenderProfile {
   antialias: boolean;
@@ -124,6 +125,16 @@ export class Globe {
   // damping keeps the camera moving for about a second after release.
   private dragging = false;
   private lastInteractionMs = 0;
+  // Static mode (reduced motion): no auto-rotation, no drag inertia, no camera
+  // tweens, track crossfades or observer pulse. `spinWanted` is whether the idle
+  // spin would run outside static mode (a click that centers an observer stops it,
+  // the reset-view control resumes it).
+  private staticMotion = false;
+  private spinWanted = true;
+  // Renders so far, for the page's state hook.
+  private frames = 0;
+  // The ABMF station of the hero solve, a cyan diamond beside the amber observer.
+  private stationGroup = new THREE.Group();
   // Observer marker pulse while a click's worker result is pending.
   private observerRing?: THREE.Mesh;
   private observerPulsing = false;
@@ -156,6 +167,8 @@ export class Globe {
   private pixelRatio = 1;
   private contextLost = false;
   onPick?: (lat: number, lon: number) => void;
+  // Called when a drag on the globe starts (true) and ends (false).
+  onDragChange?: (dragging: boolean) => void;
 
   constructor(host: HTMLElement) {
     this.host = host;
@@ -192,10 +205,12 @@ export class Globe {
     this.controls.autoRotateSpeed = 0.18;
     this.controls.addEventListener("start", () => {
       this.dragging = true;
+      this.onDragChange?.(true);
     });
     this.controls.addEventListener("end", () => {
       this.dragging = false;
       this.lastInteractionMs = performance.now();
+      this.onDragChange?.(false);
     });
     // Touch handling. The canvas is a full-bleed fixed scene behind a scrolling
     // page. The earlier `pan-y` compromise (reserve vertical gestures for native
@@ -236,7 +251,7 @@ export class Globe {
     // Orbits + comet trails are inertial (scene frame); ground tracks + observer
     // are Earth-fixed.
     this.scene.add(this.orbitGroup, this.trailGroup);
-    this.earth.add(this.trackGroup, this.observerGroup, this.subSolarGroup);
+    this.earth.add(this.trackGroup, this.observerGroup, this.subSolarGroup, this.stationGroup);
 
     // Set the observer on a click, not a drag: record the press, and only pick
     // if the pointer barely moved (so orbiting the camera never moves the pin).
@@ -610,6 +625,21 @@ export class Globe {
     }
   }
 
+  // The station the hero solve uses: a flat cyan diamond on the surface, a
+  // different shape and colour from the amber observer ring.
+  setStation(latDeg: number, lonDeg: number): void {
+    disposeGroup(this.stationGroup);
+    const u = llToEcefUnit(latDeg, lonDeg);
+    const p = new THREE.Vector3(u[0], u[1], u[2]).multiplyScalar(1.004);
+    const diamond = new THREE.Mesh(
+      new THREE.CircleGeometry(0.03, 4),
+      new THREE.MeshBasicMaterial({ color: 0x35e0d8, side: THREE.DoubleSide }),
+    );
+    diamond.position.copy(p);
+    diamond.lookAt(p.clone().multiplyScalar(2));
+    this.stationGroup.add(diamond);
+  }
+
   // Day-night terminator overlay: a gold sub-solar marker at the geographic point
   // beneath the Sun, and the great circle 90 deg away from it — the day-night
   // boundary. Both are placed in the Earth-fixed group from the engine's sub-solar
@@ -671,7 +701,7 @@ export class Globe {
   // driven from render(); this toggles it and restores the resting ring on stop.
   setObserverPending(pending: boolean): void {
     this.observerPulsing = pending;
-    if (!pending && this.observerRing) {
+    if ((!pending || this.staticMotion) && this.observerRing) {
       this.observerRing.scale.setScalar(1);
       (this.observerRing.material as THREE.MeshBasicMaterial).opacity = 0.95;
     }
@@ -716,7 +746,7 @@ export class Globe {
         linewidth: 3,
         transparent: true,
         // click: start invisible and fade in over the old set; periodic: full now.
-        opacity: fadeIn ? 0 : this.trackBaseOpacity,
+        opacity: fadeIn && !this.staticMotion ? 0 : this.trackBaseOpacity,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
@@ -728,7 +758,7 @@ export class Globe {
       newLines.push(line);
     }
 
-    if (fadeIn) {
+    if (fadeIn && !this.staticMotion) {
       // Crossfade: the previously-active set becomes the outgoing set and stays
       // visible while the new set ramps up, so the globe never drops to empty.
       this.clearFadeLines();
@@ -789,8 +819,56 @@ export class Globe {
     this.earth.add(this.tecMesh);
   }
 
-  toggleAutoRotate(on: boolean): void {
-    this.controls.autoRotate = on;
+  // Static mode: stop the idle spin and every other camera or marker motion.
+  setStatic(on: boolean): void {
+    this.staticMotion = on;
+    this.controls.enableDamping = !on;
+    this.applySpin();
+    if (on && this.camTween) {
+      this.camera.position.copy(this.camTween.to);
+      this.camera.lookAt(this.controls.target);
+      this.camTween = null;
+      this.controls.enabled = true;
+    }
+    if (on) this.setObserverPending(this.observerPulsing);
+  }
+
+  private applySpin(): void {
+    this.controls.autoRotate = this.spinWanted && !this.staticMotion;
+  }
+
+  // How far the camera is zoomed in past its default framing: 0 at the default
+  // distance (or further out), 1 from one zoom-in step on.
+  zoomedIn(): number {
+    const dist = this.camera.position.distanceTo(this.controls.target);
+    return Math.min(1, Math.max(0, (this.defaultDistance - dist - 1e-3) / (this.defaultDistance * 0.18)));
+  }
+
+  // Fraction of the full canvas height the globe spans at the default distance.
+  defaultDiameterFrac(): number {
+    return 1 / (this.defaultDistance * Math.tan((this.camera.fov * Math.PI) / 360));
+  }
+
+  // Whether the pointer at (clientX, clientY) is over the Earth's disk, where a
+  // click drops an observer. An analytic ray-sphere test, cheap per pointer move.
+  isOverEarth(clientX: number, clientY: number): boolean {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return false;
+    const mx = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const my = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(new THREE.Vector2(mx, my), this.camera);
+    return this.raycaster.ray.intersectsSphere(EARTH_SPHERE);
+  }
+
+  // Read-only state for the page's checks.
+  debugState(): { autoRotate: boolean; azimuthRad: number; zoomedIn: number; tweening: boolean; frames: number } {
+    return {
+      autoRotate: this.controls.autoRotate,
+      azimuthRad: this.controls.getAzimuthalAngle(),
+      zoomedIn: this.zoomedIn(),
+      tweening: this.camTween !== null,
+      frames: this.frames,
+    };
   }
 
   // Zoom via an explicit control instead of the wheel (the wheel scrolls the
@@ -825,6 +903,13 @@ export class Globe {
   // Orbit input is suspended for the duration; render() drives the lerp and
   // re-enables the controls (which resync from the final position) when done.
   private startCamTween(goal: THREE.Vector3): void {
+    if (this.staticMotion) {
+      // Static mode moves the camera in one step.
+      this.camera.position.copy(goal);
+      this.camera.lookAt(this.controls.target);
+      this.controls.update();
+      return;
+    }
     this.camTween = { from: this.camera.position.clone(), to: goal.clone(), t: 0 };
     this.controls.enabled = false;
   }
@@ -840,13 +925,15 @@ export class Globe {
       .normalize();
     const dist = this.camera.position.distanceTo(this.controls.target);
     const goal = this.controls.target.clone().add(world.multiplyScalar(dist));
-    this.controls.autoRotate = false;
+    this.spinWanted = false;
+    this.applySpin();
     this.startCamTween(goal);
   }
 
   // Reset-view control: ease back to the default framing and resume idle spin.
   resetView(): void {
-    this.controls.autoRotate = true;
+    this.spinWanted = true;
+    this.applySpin();
     this.startCamTween(new THREE.Vector3(5.0, -5.9, 3.4));
   }
 
@@ -969,7 +1056,7 @@ export class Globe {
       this.dragging ||
       this.camTween !== null ||
       this.trackFade < 1 ||
-      performance.now() - this.lastInteractionMs < 1500
+      (!this.staticMotion && performance.now() - this.lastInteractionMs < 1500)
     );
   }
 
@@ -981,10 +1068,22 @@ export class Globe {
       // Auto-center / reset tween: ease the camera to the goal (easeInOutQuad),
       // keep it aimed at the target, and skip controls.update() so damping never
       // fights the lerp. On completion the controls resync from the final pose.
+      // The camera swings around the target (direction and distance interpolated
+      // apart) rather than cutting across, which would bring it closer mid-way and
+      // swell the globe.
       const tw = this.camTween;
       tw.t = Math.min(1, tw.t + 0.045);
       const e = tw.t < 0.5 ? 2 * tw.t * tw.t : 1 - Math.pow(-2 * tw.t + 2, 2) / 2;
-      this.camera.position.lerpVectors(tw.from, tw.to, e);
+      const target = this.controls.target;
+      const from = tw.from.clone().sub(target);
+      const to = tw.to.clone().sub(target);
+      const dir = from.clone().normalize().lerp(to.clone().normalize(), e);
+      if (dir.lengthSq() > 1e-12) {
+        dir.normalize().multiplyScalar(THREE.MathUtils.lerp(from.length(), to.length(), e));
+        this.camera.position.copy(target).add(dir);
+      } else {
+        this.camera.position.lerpVectors(tw.from, tw.to, e);
+      }
       this.camera.lookAt(this.controls.target);
       if (tw.t >= 1) {
         this.camTween = null;
@@ -1006,12 +1105,13 @@ export class Globe {
       }
     }
     // Pulse the observer ring while a click's result is pending (activity cue).
-    if (this.observerPulsing && this.observerRing) {
+    if (this.observerPulsing && this.observerRing && !this.staticMotion) {
       const ph = 0.5 + 0.5 * Math.sin((performance.now() / 1000) * 6);
       this.observerRing.scale.setScalar(1 + 0.22 * ph);
       (this.observerRing.material as THREE.MeshBasicMaterial).opacity = 0.55 + 0.45 * ph;
     }
     this.renderer.render(this.scene, this.camera);
+    this.frames++;
   }
 }
 

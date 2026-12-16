@@ -85,9 +85,13 @@
                 <span class="stage-live"><span class="lv-dot"></span>WASM LIVE · RUNNING IN THIS TAB</span>
                 <span class="net-pill" id="hero-net-pill">LOADING</span>
               </div>
-              <div class="stage-readout" id="hero-readout">
-                <div class="hr-label">SPP SOLVE IN THIS TAB · RECORDED IGS ABMF EPOCH (GUADELOUPE)</div>
-                <div class="hr-pos"><span class="hr-coord muted">computing first fix…</span></div>
+              <div class="stage-readout">
+                <div id="hero-readout">
+                  <div class="hr-label"><i class="mark-station" aria-hidden="true"></i>STATION ABMF, GUADELOUPE · SPP SOLVE IN THIS TAB OF A RECORDED IGS EPOCH</div>
+                  <div class="hr-pos"><span class="hr-coord muted">computing first fix…</span></div>
+                </div>
+                <div class="hr-observer"><i class="mark-observer" aria-hidden="true"></i><span class="hr-observer-k">YOUR OBSERVER · SETS THE SKYPLOT</span> <span id="hero-observer-coords">click the globe to set one</span></div>
+                <div class="hr-hint"><span class="hk">DRAG</span> to rotate · <span class="hk">CLICK</span> to set the observer · <span class="hk">+ −</span> to zoom</div>
               </div>
               <i class="tick tl"></i><i class="tick tr"></i><i class="tick bl"></i><i class="tick br"></i>
             </div>
@@ -128,9 +132,10 @@
                   <span class="net-pill" id="live-net-pill">LOADING</span>
                 </div>
                 <div class="stage-readout">
-                  <div class="hr-label">OBSERVER</div>
+                  <div class="hr-label"><i class="mark-observer" aria-hidden="true"></i>YOUR OBSERVER · SETS THE SKYPLOT</div>
                   <div class="obs-coords" id="live-obs-coords">CLICK THE GLOBE TO DROP AN OBSERVER</div>
-                  <div class="hr-hint">drag to orbit · + / − to zoom · click to drop an observer</div>
+                  <div class="hr-hint"><span class="hk">DRAG</span> to rotate · <span class="hk">CLICK</span> to set the observer · <span class="hk">+ −</span> to zoom</div>
+                  <div class="hr-key"><span><i class="mark-observer" aria-hidden="true"></i>your observer</span><span><i class="mark-station" aria-hidden="true"></i>ABMF, the station the solve uses</span></div>
                 </div>
                 <i class="tick tl"></i><i class="tick tr"></i><i class="tick bl"></i><i class="tick br"></i>
               </div>
@@ -140,7 +145,7 @@
             <!-- RIGHT: the live skyplot for that observer. -->
             <section class="panel live-panel sky-feature" id="observer-panel">
               <div class="panel-head">
-                <span class="dot"></span>OBSERVER · LIVE SKYPLOT
+                <i class="mark-observer" aria-hidden="true"></i>OBSERVER · LIVE SKYPLOT
                 <span class="sky-tag">REAL-TIME AZ / EL · TOPOCENTRIC LOOK ANGLES</span>
                 <button class="maximize" data-panel="sky" title="Expand" aria-label="Expand skyplot">⤢</button>
               </div>
@@ -164,7 +169,7 @@
             <!-- SPP solve -->
             <section class="panel live-panel" id="solve-panel">
               <div class="panel-head">
-                <span class="dot amber"></span>SOLVE · REAL IGS STATION ABMF (GUADELOUPE)
+                <i class="mark-station" aria-hidden="true"></i>SOLVE · REAL IGS STATION ABMF (GUADELOUPE)
                 <span class="net-pill" id="net-pill" title="HTTP requests since the page finished loading">LOADING</span>
                 <button class="maximize" data-panel="solve" title="Expand" aria-label="Expand solve panel">⤢</button>
               </div>
@@ -550,11 +555,16 @@
       </div>
     </div>
 
-    <!-- Visible globe zoom control (the wheel is reserved for page scroll). -->
-    <div class="globe-zoom" id="globe-zoom">
-      <button class="gz-btn" id="gz-in" aria-label="Zoom in" title="Zoom in">+</button>
-      <button class="gz-btn" id="gz-out" aria-label="Zoom out" title="Zoom out">&minus;</button>
-      <button class="gz-btn" id="gz-reset" aria-label="Reset view" title="Reset view">&#8634;</button>
+    <!-- Globe controls: zoom (the wheel is reserved for page scroll), reset, and
+         static mode. Docked to the stage frame the globe is in. -->
+    <div class="globe-zoom" id="globe-zoom" role="group" aria-label="Globe view">
+      <button type="button" class="gz-btn" id="gz-in" aria-label="Zoom in" title="Zoom in">+</button>
+      <button type="button" class="gz-btn" id="gz-out" aria-label="Zoom out" title="Zoom out">&minus;</button>
+      <button type="button" class="gz-btn" id="gz-reset" aria-label="Reset view" title="Reset view">&#8634;</button>
+      <button type="button" class="gz-btn gz-motion" id="gz-motion" aria-pressed="false" aria-label="Static globe"
+        title="Static globe: press to stop the rotation">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path class="gz-pause" d="M4 3h3v10H4zM9 3h3v10H9z" /><path class="gz-play" d="M5 3l8 5-8 5z" /></svg>
+      </button>
     </div>
 
     <div class="err-toast" id="err-toast" hidden></div>
