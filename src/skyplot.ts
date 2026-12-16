@@ -37,6 +37,9 @@ export class Skyplot {
   private raf = 0;
   private last = 0;
   private running = false;
+  // Static mode (reduced motion): no sweep loop; the plot redraws only when its
+  // points, arcs or mask change.
+  private staticMotion = false;
 
   constructor(canvas: HTMLCanvasElement, maskDeg = 10) {
     this.canvas = canvas;
@@ -46,20 +49,44 @@ export class Skyplot {
 
   setMask(deg: number): void {
     this.maskDeg = deg;
+    this.redrawIfStatic();
   }
 
   setPoints(points: SkyPoint[]): void {
     this.points = points;
+    this.redrawIfStatic();
   }
 
   setArcs(arcs: SkyArc[]): void {
     this.arcs = arcs;
+    this.redrawIfStatic();
+  }
+
+  setStatic(on: boolean): void {
+    if (on === this.staticMotion) return;
+    const running = this.running;
+    this.stop();
+    this.staticMotion = on;
+    if (running) this.start();
+  }
+
+  // In static mode, draw once on the next frame after a change.
+  private redrawIfStatic(): void {
+    if (!this.staticMotion || !this.running || this.raf) return;
+    this.raf = requestAnimationFrame(() => {
+      this.raf = 0;
+      if (this.running) this.draw();
+    });
   }
 
   start(): void {
     if (this.running) return;
     this.running = true;
     this.last = performance.now();
+    if (this.staticMotion) {
+      this.redrawIfStatic();
+      return;
+    }
     const loop = (t: number) => {
       if (!this.running) return;
       // The sweep is drawn at 30 fps; it advances by elapsed time either way.
@@ -119,7 +146,7 @@ export class Skyplot {
     ctx.fill();
 
     // radar sweep wedge (instrument styling), clipped to the dome
-    this.drawSweep(ctx, cx, cy, R);
+    if (!this.staticMotion) this.drawSweep(ctx, cx, cy, R);
 
     // elevation rings + labels
     ctx.lineWidth = 1;

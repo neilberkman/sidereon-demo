@@ -493,6 +493,10 @@ async function startConstellation(): Promise<void> {
     void ensurePassWorkerReady().catch((e) => console.warn("[sidereon] pass worker warmup failed", e));
 
     globe = new Globe($("globe-host"));
+    globe.setStatic(staticMotion);
+    globe.onDragChange = (dragging) => document.body.classList.toggle("globe-dragging", dragging);
+    placeStation();
+    (window as unknown as { __sidereonGlobe?: unknown }).__sidereonGlobe = { state: () => globe.debugState() };
     // Coastlines and the reverse-geocode outlines arrive when they arrive; the
     // globe does not wait for them.
     okFetch("/data/land110.json")
@@ -515,6 +519,7 @@ async function startConstellation(): Promise<void> {
     $("sat-count").textContent = String(sats.length);
     $("hero-foot-sats").textContent = `${sats.length} satellites tracked live`;
     skyPanel = new Skyplot($("skyplot") as HTMLCanvasElement, maskDeg);
+    skyPanel.setStatic(staticMotion);
     updateSkyLoopState();
     buildLegend(missing);
     updateTleFreshnessFoot();
@@ -650,6 +655,27 @@ function buildLegend(missing: string[] = []) {
     .join("");
 }
 
+// ---- motion: rotating or static --------------------------------------------
+// Static mode follows the visitor's reduced-motion setting until they use the
+// toggle in the globe controls. It stops the globe's idle spin, drag inertia,
+// camera tweens and pulses, the skyplot sweep and the pulsing status dots, and
+// the globe then redraws for satellite updates (4 Hz) instead of at 30 fps.
+const reducedMotion = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+let staticMotion = reducedMotion?.matches ?? false;
+let motionChosen = false;
+function applyMotion(): void {
+  document.body.classList.toggle("motion-static", staticMotion);
+  globe?.setStatic(staticMotion);
+  skyPanel?.setStatic(staticMotion);
+  ovSky?.setStatic(staticMotion);
+  const button = document.getElementById("gz-motion");
+  if (button) {
+    button.setAttribute("aria-pressed", String(staticMotion));
+    button.title = staticMotion ? "Static globe is on: press to rotate it" : "Static globe: press to stop the rotation";
+  }
+  markGlobeFramingDirty();
+}
+
 // ---- render loop + HUD clock ----------------------------------------------
 let lastProp = 0;
 let liveTickCount = 0;
@@ -708,12 +734,20 @@ function startLoop() {
   const coarsePointer = window.matchMedia ? window.matchMedia("(pointer: coarse)").matches : false;
   const steadyFrameMs = 1000 / 30;
   const activeFrameMs = coarsePointer ? 1000 / 40 : 0;
+  // Static mode: nothing on the globe moves between satellite updates, so it
+  // redraws with them, and at the steady rate only while the page scrolls or
+  // something on the globe changes.
+  const staticFrameMs = 250;
   let lastFrame = 0;
   const loop = () => {
     raf = 0;
     if (document.hidden || !globeOnscreen) return;
     const t = performance.now();
-    const minFrameMs = globe.wantsFullFrameRate() ? activeFrameMs : steadyFrameMs;
+    const minFrameMs = globe.wantsFullFrameRate()
+      ? activeFrameMs
+      : staticMotion && !globeFramingDirty
+        ? staticFrameMs
+        : steadyFrameMs;
     if (minFrameMs && t - lastFrame < minFrameMs) {
       raf = requestAnimationFrame(loop);
       return;
@@ -726,6 +760,8 @@ function startLoop() {
         globeFramingDirty = false;
         applyGlobeFraming();
       }
+      // A zoom step or reset changes the clip without a scroll.
+      clipGlobe(lastDockRect);
       globe.render(dtSeconds);
     }
     if (t - lastProp >= 250) {
@@ -981,9 +1017,11 @@ function setObserver(lat: number, lon: number, recenter = false) {
   const coords = `${Math.abs(lat).toFixed(3)}° ${hemiLat} &nbsp; ${Math.abs(lon).toFixed(3)}° ${hemiLon}${place ? ` <span class="obs-place">· ${place}</span>` : ""}`;
   $("obs-coords").innerHTML = coords;
   // mirror onto the paired globe stage so clicking the globe shows where, right
-  // beside the skyplot it drives.
-  const liveCoords = document.getElementById("live-obs-coords");
-  if (liveCoords) liveCoords.innerHTML = coords;
+  // beside the skyplot it drives, and onto the hero, under the ABMF solve.
+  for (const id of ["live-obs-coords", "hero-observer-coords"]) {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = coords;
+  }
   markGlobeFramingDirty();
 
   liveTickCount = 0;
@@ -1307,15 +1345,25 @@ function constellationsWithDots(list: string): string {
     .join(" \u00b7 ");
 }
 
+// The hero solve's station on the globe: ABMF, placed from the first fix.
+let stationLL: { lat: number; lon: number } | null = null;
+function placeStation(): void {
+  if (stationLL && globe) globe.setStation(stationLL.lat, stationLL.lon);
+}
+
 function updateHeroReadout(fix: SppResult) {
   const el = document.getElementById("hero-readout");
   if (!el) return;
+  if (!stationLL) {
+    stationLL = { lat: fix.geodetic.latDeg, lon: fix.geodetic.lonDeg };
+    placeStation();
+  }
   const g = fix.geodetic;
   const hemiLat = g.latDeg >= 0 ? "N" : "S";
   const hemiLon = g.lonDeg >= 0 ? "E" : "W";
   const ms = fix.computeMs.toFixed(1);
   el.innerHTML =
-    `<div class="hr-label">SPP SOLVE IN THIS TAB · RECORDED IGS ABMF EPOCH (GUADELOUPE) · ${activeLabelFor(fix)}</div>` +
+    `<div class="hr-label"><i class="mark-station" aria-hidden="true"></i>STATION ABMF, GUADELOUPE · SPP SOLVE IN THIS TAB OF A RECORDED IGS EPOCH · ${activeLabelFor(fix)}</div>` +
     `<div class="hr-pos">` +
     `<span class="hr-coord">${Math.abs(g.latDeg).toFixed(6)}° ${hemiLat}</span>` +
     `<span class="hr-coord">${Math.abs(g.lonDeg).toFixed(6)}° ${hemiLon}</span>` +
@@ -1327,8 +1375,7 @@ function updateHeroReadout(fix: SppResult) {
     `<span><i>sats used</i><b>${fix.usedCount}</b></span>` +
     `<span><i>pseudoranges</i><b>${fix.obsCount}</b></span>` +
     `</div>` +
-    `<div class="hr-sats">solving real recorded ${constellationsWithDots(sppData?.provenance.constellations ?? "")} pseudoranges</div>` +
-    `<div class="hr-hint">drag to orbit · click the globe to drop an observer</div>`;
+    `<div class="hr-sats">solving real recorded ${constellationsWithDots(sppData?.provenance.constellations ?? "")} pseudoranges</div>`;
 }
 
 // ---- TRACK CLEANUP: real phone drive + WASM TrackFilter --------------------
@@ -1951,6 +1998,7 @@ async function runRtkPanel(): Promise<void> {
 
 // ---- IONEX TEC -------------------------------------------------------------
 function toggleTec(on: boolean) {
+  markGlobeFramingDirty();
   if (!tecField || !globe) return; // applied once both exist
   globe.setTec(tecField, on);
   const ep = new Date((tecField.epochJ2000S + 946728000) * 1000);
@@ -2033,6 +2081,7 @@ function updateTerminator(now: Date): void {
 }
 
 function toggleTerminator(on: boolean): void {
+  markGlobeFramingDirty();
   terminatorOn = on;
   if (on) {
     updateTerminator(new Date());
@@ -2657,6 +2706,7 @@ function renderSkyOverlay() {
     highlight: v.prn === top,
   }));
   ovSky = new Skyplot($("ov-skyplot") as HTMLCanvasElement, maskDeg);
+  ovSky.setStatic(staticMotion);
   ovSky.setArcs(skyArcs);
   ovSky.setPoints(pts);
   updateSkyLoopState();
@@ -2767,7 +2817,8 @@ function refreshTecOverlay(): void {
 // camera view offset) so it sits CENTERED in the active stage rect and fills it,
 // matching how the skyplot fills its box. Both stages are interactive so they
 // read as real instruments, not a backdrop. On narrow viewports the layout
-// stacks, so we clear the offset and the globe is centered on the full canvas.
+// stacks: the hero globe docks into the hero stage above its readout, and the
+// live globe into the live stage.
 //
 // The fill factors say how much of the stage box the globe fills relative to how
 // it fills the full canvas (1 = same fraction). The live box is squarer and is
@@ -2819,8 +2870,6 @@ function rectCenterProgress(r: DOMRect): number {
 
 let heroFrameEl: HTMLElement | null = null;
 let liveFrameEl: HTMLElement | null = null;
-let heroSectionEl: HTMLElement | null = null;
-let liveSectionEl: HTMLElement | null = null;
 let skyplotEl: HTMLElement | null = null;
 let liveReadoutEl: HTMLElement | null = null;
 let lastLiveReadoutTop = Number.NaN;
@@ -2850,7 +2899,7 @@ function applyGlobeFrame(rect: DOMRect | null, fill = 1): void {
 // same globe visibly travels into the frame instead of snapping or vanishing. Run
 // every frame from the render loop so it tracks scroll + resize. A full-viewport
 // rect maps to the centered, no-offset view, so we lerp between that and whichever
-// stage is nearest. On narrow viewports the layout stacks and we just center it.
+// stage is nearest.
 // Tuck the LEFT pane's OBSERVER readout just under the docked globe instead of
 // pinning it to the bottom of the frame (which left a big dead gap below the
 // sphere). `globeCenterY` is the docked globe's center in viewport px and
@@ -2871,6 +2920,59 @@ function positionLiveReadout(globeCenterY: number, frameRect: DOMRect): void {
     readout.style.top = `${top}px`;
   }
 }
+// While the globe is zoomed in it stays inside the stage frame it is docked in:
+// #globe-host is clipped to that frame, so a zoomed globe never paints over the
+// labels and panels around it while the page scrolls. At the default zoom (or
+// zoomed out) there is no clip and the orbits reach past the frame as before.
+// The clip also bounds where the globe takes pointer input.
+let lastDockRect: DOMRect | null = null;
+let lastGlobeClip = "";
+let globeHostEl: HTMLElement | null = null;
+function clipGlobe(frame: DOMRect | null): void {
+  if (!globe) return;
+  let clip = "";
+  if (frame && globe.zoomedIn() > 0) {
+    const q = (v: number) => Math.max(0, Math.round(v * 2) / 2);
+    clip = `inset(${q(frame.top)}px ${q(window.innerWidth - frame.right)}px ${q(window.innerHeight - frame.bottom)}px ${q(frame.left)}px)`;
+  }
+  if (clip === lastGlobeClip) return;
+  lastGlobeClip = clip;
+  globeHostEl = cachedEl("#globe-host", globeHostEl);
+  if (globeHostEl) globeHostEl.style.clipPath = clip;
+}
+
+// The zoom and motion controls sit in the top-right corner of the stage frame
+// the globe is docked in, below the frame's status bar, and stay on screen
+// while the frame does.
+const GLOBE_CONTROLS_W = 34;
+const GLOBE_CONTROLS_H = 4 * 34 + 3 * 6;
+let globeControlsEl: HTMLElement | null = null;
+let lastControlsPos = "";
+function dockGlobeControls(frame: DOMRect): void {
+  globeControlsEl = cachedEl("#globe-zoom", globeControlsEl);
+  if (!globeControlsEl) return;
+  const x = Math.round(frame.right - GLOBE_CONTROLS_W - 12);
+  const y = Math.round(Math.min(Math.max(frame.top + 52, 60), frame.bottom - GLOBE_CONTROLS_H - 12));
+  const pos = `${x}:${y}`;
+  if (pos === lastControlsPos) return;
+  lastControlsPos = pos;
+  globeControlsEl.style.left = `${x}px`;
+  globeControlsEl.style.top = `${y}px`;
+  globeControlsEl.classList.add("docked");
+}
+
+// On the stacked layout the hero globe docks into the part of the hero stage
+// above its readout, at about 0.8 of that area's height at the default zoom.
+let heroReadoutEl: HTMLElement | null = null;
+function heroGlobeArea(frameRect: DOMRect): { rect: DOMRect; fill: number } {
+  heroReadoutEl = cachedEl(".hero-stage .stage-readout", heroReadoutEl);
+  const top = frameRect.top + 44; // below the stage's status bar
+  const bottom = heroReadoutEl ? heroReadoutEl.getBoundingClientRect().top : frameRect.bottom;
+  const rect = new DOMRect(frameRect.left, top, frameRect.width, Math.max(40, bottom - top));
+  const fill = (0.8 * Math.min(rect.height, rect.width)) / (globe.defaultDiameterFrac() * rect.height);
+  return { rect, fill };
+}
+
 let lastFramingScrollY = 0;
 function applyGlobeFraming() {
   if (!globe) return;
@@ -2879,69 +2981,58 @@ function applyGlobeFraming() {
   const sy = window.scrollY;
   if (Math.abs(sy - lastFramingScrollY) > 0.5) globe.easeZoomToDefault(0.12);
   lastFramingScrollY = sy;
-  if (window.innerWidth <= 900) {
-    // Mobile/stacked: there is no side-by-side hero<->live travel. Keep the globe
-    // as a backdrop behind the hero, but dock it INTO the live stage box when the
-    // live section scrolls into view so the interactive demo actually renders in
-    // its panel (instead of floating in screen-center over the skyplot/text).
-    liveFrameEl = cachedEl(".live-stage-frame", liveFrameEl);
-    const liveFrame = liveFrameEl;
-    if (liveFrame) {
-      const r = liveFrame.getBoundingClientRect();
-      const lp = rectCenterProgress(r);
-      if (lp > 0.01) {
-        const e = lp * lp * (3 - 2 * lp);
-        const centered = new DOMRect(0, 0, window.innerWidth, window.innerHeight);
-        applyGlobeFrame(lerpRect(centered, r, e), lerp(1, liveFill(), e));
-        // stacked layout: globe docks centered in the frame, so its center is the frame center
-        positionLiveReadout(r.top + r.height / 2, r);
-        return;
-      }
-    }
-    applyGlobeFrame(null);
-    return;
-  }
   heroFrameEl = cachedEl(".hero-stage-frame", heroFrameEl);
   liveFrameEl = cachedEl(".live-stage-frame", liveFrameEl);
-  heroSectionEl = cachedEl("#hero", heroSectionEl);
-  liveSectionEl = cachedEl("#live", liveSectionEl);
   const heroFrame = heroFrameEl;
   const liveFrame = liveFrameEl;
-  const heroSec = heroSectionEl;
-  const liveSec = liveSectionEl;
-  if (!heroFrame || !liveFrame || !heroSec || !liveSec) {
+  if (!heroFrame || !liveFrame) {
     applyGlobeFrame(null);
+    lastDockRect = null;
+    clipGlobe(null);
     return;
   }
   const centered = new DOMRect(0, 0, window.innerWidth, window.innerHeight);
   const heroRect = heroFrame.getBoundingClientRect();
   const liveRect = liveFrame.getBoundingClientRect();
-  // Align the docked globe with the skyplot circle so the two read as a matched
-  // left/right pair. The live stage frame is full column height, so its center
-  // sits ~140px below the skyplot; reuse the frame's horizontal center + size but
-  // recenter vertically on the skyplot canvas. Horizontal already mirrors it.
+  let heroTarget = heroRect;
+  let heroFill = HERO_FILL;
   let liveTarget = liveRect;
-  skyplotEl = cachedEl("#skyplot", skyplotEl);
-  const skyEl = skyplotEl;
-  if (skyEl) {
-    const s = skyEl.getBoundingClientRect();
-    const skyCy = s.top + s.height / 2;
-    liveTarget = new DOMRect(liveRect.left, skyCy - liveRect.height / 2, liveRect.width, liveRect.height);
+  if (window.innerWidth <= 900) {
+    // Stacked: the hero globe docks above the hero readout, and the live globe
+    // centered in its frame with the readout tucked under it.
+    ({ rect: heroTarget, fill: heroFill } = heroGlobeArea(heroRect));
+    positionLiveReadout(liveRect.top + liveRect.height / 2, liveRect);
+  } else {
+    // Align the docked globe with the skyplot circle so the two read as a matched
+    // left/right pair. The live stage frame is full column height, so its center
+    // sits ~140px below the skyplot; reuse the frame's horizontal center + size but
+    // recenter vertically on the skyplot canvas. Horizontal already mirrors it.
+    skyplotEl = cachedEl("#skyplot", skyplotEl);
+    const skyEl = skyplotEl;
+    if (skyEl) {
+      const s = skyEl.getBoundingClientRect();
+      const skyCy = s.top + s.height / 2;
+      liveTarget = new DOMRect(liveRect.left, skyCy - liveRect.height / 2, liveRect.width, liveRect.height);
+    }
+    // Tuck the OBSERVER readout under the docked sphere. Driven by the intended
+    // docked rect (liveTarget), not the eased frame, so it stays put as the page scrolls.
+    positionLiveReadout(liveTarget.top + liveTarget.height / 2, liveRect);
   }
-  // Tuck the OBSERVER readout under the docked sphere. Driven by the intended
-  // docked rect (liveTarget), not the eased frame, so it stays put as the page scrolls.
-  positionLiveReadout(liveTarget.top + liveTarget.height / 2, liveRect);
-  const hp = rectCenterProgress(heroRect);
+  const hp = rectCenterProgress(heroTarget);
   const lp = rectCenterProgress(liveTarget);
   // Hero and live stages are far apart on the page, so at most one is near center;
   // the larger progress wins and blends from the centered backdrop into its stage.
   if (lp >= hp) {
     const e = lp * lp * (3 - 2 * lp); // smoothstep ease
-    applyGlobeFrame(lerpRect(centered, liveTarget, e), lerp(1, LIVE_FILL, e));
+    applyGlobeFrame(lerpRect(centered, liveTarget, e), lerp(1, liveFill(), e));
+    lastDockRect = liveRect;
   } else {
     const e = hp * hp * (3 - 2 * hp);
-    applyGlobeFrame(lerpRect(centered, heroRect, e), lerp(1, HERO_FILL, e));
+    applyGlobeFrame(lerpRect(centered, heroTarget, e), lerp(1, heroFill, e));
+    lastDockRect = heroRect;
   }
+  clipGlobe(lastDockRect);
+  dockGlobeControls(lastDockRect);
 }
 // The IO observers below only toggle the per-section body classes (which drive
 // ancillary CSS: hero copy, zoom controls, hints); the globe rect itself is
@@ -3125,9 +3216,32 @@ function wire() {
     runSolve();
   });
 
-  $("gz-in").addEventListener("click", () => globe?.dolly(0.82));
-  $("gz-out").addEventListener("click", () => globe?.dolly(1.22));
-  $("gz-reset").addEventListener("click", () => globe?.resetView());
+  // Each control changes the view now; mark the frame so it redraws (and
+  // re-clips) at once, also in static mode.
+  $("gz-in").addEventListener("click", () => {
+    globe?.dolly(0.82);
+    markGlobeFramingDirty();
+  });
+  $("gz-out").addEventListener("click", () => {
+    globe?.dolly(1.22);
+    markGlobeFramingDirty();
+  });
+  $("gz-reset").addEventListener("click", () => {
+    globe?.resetView();
+    markGlobeFramingDirty();
+  });
+  $("gz-motion").addEventListener("click", () => {
+    staticMotion = !staticMotion;
+    motionChosen = true;
+    applyMotion();
+  });
+  // Follow a change to the reduced-motion setting until the visitor has chosen.
+  reducedMotion?.addEventListener?.("change", (e) => {
+    if (motionChosen) return;
+    staticMotion = e.matches;
+    applyMotion();
+  });
+  applyMotion();
   ($("tec-toggle") as HTMLInputElement).addEventListener("change", (e) =>
     toggleTec((e.target as HTMLInputElement).checked),
   );
@@ -3158,12 +3272,18 @@ function wire() {
     }
     return false;
   };
+  // Cursor states: the crosshair over the Earth, where a click drops an
+  // observer; a grab hand over the rest of the stage, where a drag still turns
+  // the globe; a closed hand while dragging (body.globe-dragging).
   host.addEventListener("pointermove", (e) => {
+    const inStage = inAnyStage(e.clientX, e.clientY);
+    const onEarth = inStage && !!globe && globe.isOverEarth(e.clientX, e.clientY);
     cross.style.left = e.clientX + "px";
     cross.style.top = e.clientY + "px";
-    document.body.classList.toggle("over-globe", inAnyStage(e.clientX, e.clientY));
+    document.body.classList.toggle("over-globe", onEarth);
+    document.body.classList.toggle("over-stage", inStage && !onEarth);
   });
-  host.addEventListener("pointerleave", () => document.body.classList.remove("over-globe"));
+  host.addEventListener("pointerleave", () => document.body.classList.remove("over-globe", "over-stage"));
 
   // Day-night terminator toggle (constellation panel).
   const termToggle = document.getElementById("term-toggle") as HTMLInputElement | null;
