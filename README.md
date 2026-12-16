@@ -43,12 +43,23 @@ troposphere corrections. The constellation uses CelesTrak element sets, and its
 ground tracks follow the TEME → GCRS → ITRS frame pipeline. The IONEX panel shows
 vertical TEC and a representative slant delay.
 
+The globe's controls sit in the corner of the stage it is docked in: zoom,
+reset, and a static mode that stops the rotation and the other continuous
+motion. Static mode is on by default for visitors who prefer reduced motion.
+While zoomed in, the globe is clipped to its stage. The hero marks your observer
+(amber ring) apart from ABMF, the station its solve uses (cyan diamond). The
+GUIDE button in the bar opens a quick start, an explanation of each plot (also
+reached from the plot's "?"), and a glossary of the terms the page uses.
+
 The GNSS attitude panel shows yaw, nominal yaw, and Sun elevation for one GPS
 satellite on 2026-06-24 UTC, with the active yaw mode marked along the time axis.
 The ABMF navigation file covers part of the day. The panel extrapolates one
 broadcast fit per satellite across the day and uses the default TDB Earth
 orientation for the trajectory. The expanded view lists UTC and TDB epochs,
-yaw, nominal yaw, Sun elevation, and mode.
+yaw, nominal yaw, Sun elevation, and mode. A day takes seconds for the GPS IIR
+and IIF blocks: the default geometric turn timing solves the noon and midnight
+turns again at each of the 145 epochs. While it computes, the panel counts the
+epochs done and draws them; a failure offers a retry.
 
 ## Bundled real data
 
@@ -93,6 +104,13 @@ them until the attitude panel has drawn, and answers the ABMF observation file
 with 404; each time the attitude panel must draw G09 from one request for the
 navigation file, with no uncaught page error. The first two cases also switch
 the sub-solar toggle on and off before the globe exists.
+`scripts/verify-attitude.mjs` also checks the attitude progress, the stop when
+another satellite is picked, and a retry after the navigation file fails.
+`scripts/verify-readability.mjs` checks every text run and canvas label at
+800 px and 1440 px for an 11 px floor (12 px for the nav and controls) and WCAG
+AA contrast. `scripts/verify-globe.mjs` checks the clip of the zoomed globe
+while the page scrolls, the controls' placement, the cursor states, the static
+mode and the hero's observer line. `scripts/verify-guide.mjs` checks the guide.
 
 Data attribution: CelesTrak, IGS / CODE, AIUB, IERS, Natural Earth.
 MIT licensed.
