@@ -1,5 +1,14 @@
 import { AttitudeMode } from "@neilberkman/sidereon";
-import { ATTITUDE_DATE, ATTITUDE_SATELLITES, ATTITUDE_STEP_S, type AttitudePoint } from "./attitude";
+import {
+  ATTITUDE_CANCELLED,
+  ATTITUDE_DATE,
+  ATTITUDE_SAMPLE_COUNT,
+  ATTITUDE_SATELLITES,
+  ATTITUDE_STEP_S,
+  type AttitudePoint,
+  type AttitudeProgress,
+  type AttitudeProgressHandler,
+} from "./attitude";
 
 const modes = {
   [AttitudeMode.Nominal]: { label: "Nominal", color: "#597e87" },
@@ -105,22 +114,41 @@ function utcTime(seconds: number): string {
   return `${String(Math.floor(seconds / 3600)).padStart(2, "0")}:${String(Math.floor(seconds / 60) % 60).padStart(2, "0")}`;
 }
 
-export function setupAttitudePanel(load: (satellite: string) => Promise<AttitudePoint[]>) {
+// Computes one satellite's day. `retry` is true when the visitor asked to
+// try again after a failure, so inputs that failed to load are requested again.
+export type AttitudeLoader = (
+  satellite: string,
+  onProgress: AttitudeProgressHandler,
+  retry: boolean,
+) => Promise<AttitudePoint[]>;
+
+// `want` tells the computation which satellite is on screen; a day computing
+// for another satellite stops.
+export function setupAttitudePanel(load: AttitudeLoader, want: (satellite: string) => void) {
   const select = document.querySelector<HTMLSelectElement>("#attitude-satellite")!;
   const canvas = document.querySelector<HTMLCanvasElement>("#attitude-chart")!;
   const status = document.getElementById("attitude-status")!;
   const legend = document.getElementById("attitude-legend")!;
+  const progress = document.getElementById("attitude-progress")!;
+  const progressBar = document.getElementById("attitude-progress-bar") as HTMLProgressElement;
+  const progressText = document.getElementById("attitude-progress-text")!;
+  const retry = document.getElementById("attitude-retry") as HTMLButtonElement;
   const satelliteOptions = Object.entries(ATTITUDE_SATELLITES);
   for (const [satellite, block] of satelliteOptions) {
     select.add(new Option(`${satellite} · ${block}`, satellite));
   }
   select.value = "G09";
   document.getElementById("attitude-date")!.textContent = ATTITUDE_DATE;
+  progressBar.max = ATTITUDE_SAMPLE_COUNT;
 
   let points: AttitudePoint[] = [];
   let tableHost: HTMLElement | null = null;
   let request = 0;
+  // The satellite the latest request is for.
+  let shown = "";
   const cache = new Map<string, Promise<AttitudePoint[]>>();
+  // Epochs computed so far for a satellite whose day is still computing.
+  const partial = new Map<string, AttitudePoint[]>();
   const resize = new ResizeObserver(() => drawChart(canvas, points));
   resize.observe(canvas);
 
@@ -138,12 +166,53 @@ export function setupAttitudePanel(load: (satellite: string) => Promise<Attitude
   const key = (label: string, color: string, style = "") =>
     `<span><i class="${style}" style="--key-color:${color}"></i>${label}</span>`;
 
-  async function update(): Promise<void> {
+  // While a day computes: what it is doing, and how many of its epochs are done.
+  function showProgress(satellite: string, update: AttitudeProgress | null): void {
+    progress.hidden = false;
+    if (!update) {
+      progressBar.removeAttribute("value");
+      progressText.textContent = "Loading the ABMF broadcast navigation file and the engine";
+    } else if (update.phase === "orbit") {
+      progressBar.value = 0;
+      progressText.textContent = `Fitting the ${satellite} broadcast orbit across the day`;
+    } else {
+      progressBar.value = update.done;
+      const last = partial.get(satellite)?.at(-1);
+      progressText.textContent =
+        `Evaluating the ${ATTITUDE_SATELLITES[satellite]} yaw law · epoch ${update.done} of ${update.total}` +
+        (last ? ` · ${utcTime(last.elapsedS)} UTC` : "");
+    }
+  }
+
+  function setFailed(message: string | null): void {
+    status.classList.toggle("is-error", message !== null);
+    retry.hidden = message === null;
+  }
+
+  // Reports from the worker for one run of `satellite`'s day: keep its epochs,
+  // and draw them if it is the satellite on screen. A report that arrives after
+  // its run stopped is dropped.
+  const runs = new Map<string, number>();
+  let runCount = 0;
+  const progressFor = (satellite: string, run: number): AttitudeProgressHandler => (update) => {
+    if (runs.get(satellite) !== run) return;
+    if (update.points.length) partial.set(satellite, (partial.get(satellite) ?? []).concat(update.points));
+    if (shown === satellite) {
+      showProgress(satellite, update);
+      points = partial.get(satellite) ?? [];
+      drawChart(canvas, points);
+    }
+  };
+
+  async function update(retrying = false): Promise<void> {
     const satellite = select.value;
     const current = ++request;
-    points = [];
+    shown = satellite;
+    want(satellite);
+    points = partial.get(satellite) ?? [];
     canvas.removeAttribute("data-satellite");
     status.textContent = `Computing ${satellite} attitude…`;
+    setFailed(null);
     legend.textContent = "";
     drawChart(canvas, points);
     renderTable();
@@ -151,14 +220,31 @@ export function setupAttitudePanel(load: (satellite: string) => Promise<Attitude
     try {
       let pending = cache.get(satellite);
       if (!pending) {
-        pending = load(satellite).catch((error) => {
-          cache.delete(satellite);
-          throw error;
-        });
+        const run = ++runCount;
+        runs.set(satellite, run);
+        partial.delete(satellite);
+        pending = load(satellite, progressFor(satellite, run), retrying).then(
+          (samples) => {
+            runs.delete(satellite);
+            partial.delete(satellite);
+            return samples;
+          },
+          (error) => {
+            runs.delete(satellite);
+            cache.delete(satellite);
+            partial.delete(satellite);
+            throw error;
+          },
+        );
         cache.set(satellite, pending);
       }
+      // A day still computing shows how far it has got; a finished one hides
+      // this again before the page paints.
+      const sofar = partial.get(satellite);
+      showProgress(satellite, sofar ? { phase: "yaw", done: sofar.length, total: ATTITUDE_SAMPLE_COUNT, points: [] } : null);
       const samples = await pending;
       if (current !== request) return;
+      progress.hidden = true;
       points = samples;
       const present = new Set(points.map((p) => p.mode));
       const betas = points.map((p) => p.betaDeg);
@@ -175,11 +261,27 @@ export function setupAttitudePanel(load: (satellite: string) => Promise<Attitude
       renderTable();
       canvas.dataset.satellite = satellite;
     } catch (error) {
-      if (current === request) status.textContent = error instanceof Error ? error.message : String(error);
+      // A day stopped because another satellite was picked is not a failure.
+      // If this satellite has been picked again since, start its day over.
+      if (error instanceof Error && error.name === ATTITUDE_CANCELLED) {
+        if (current === request) void update();
+        return;
+      }
+      if (current !== request) return;
+      progress.hidden = true;
+      points = [];
+      drawChart(canvas, points);
+      status.textContent = error instanceof Error ? error.message : String(error);
+      setFailed(status.textContent);
     }
   }
 
   select.addEventListener("change", () => void update());
+  retry.addEventListener("click", () => {
+    // The button goes away as the retry starts; keep keyboard focus in the panel.
+    if (document.activeElement === retry) select.focus();
+    void update(true);
+  });
   const observer = new IntersectionObserver(([entry]) => {
     if (!entry.isIntersecting) return;
     observer.disconnect();

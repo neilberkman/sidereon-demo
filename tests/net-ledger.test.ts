@@ -22,6 +22,20 @@ test("a repeated data file or any other request is unexpected", () => {
   assert.deepEqual(ledger.unexpected, ["/data/gps-ops.tle", "https://example.com/solve"]);
 });
 
+test("a retried data file is expected once more, and only that file", () => {
+  const ledger = new FetchLedger(ENGINE);
+  assert.equal(ledger.record("/data/abmf_nav.rnx", BASE), true);
+  ledger.allowRetry("/data/abmf_nav.rnx", BASE);
+  assert.equal(ledger.record("https://sidereon.dev/data/abmf_nav.rnx", BASE), true);
+  assert.equal(ledger.record("/data/abmf_nav.rnx", BASE), false); // a third request
+  // A path that is not a listed data file, or another origin, stays unexpected.
+  ledger.allowRetry("/data/extra.rnx", BASE);
+  assert.equal(ledger.record("/data/extra.rnx", BASE), false);
+  ledger.allowRetry("https://cdn.example.com/data/abmf_obs.rnx", BASE);
+  assert.equal(ledger.record("https://cdn.example.com/data/abmf_obs.rnx", BASE), false);
+  assert.deepEqual(ledger.unexpected, ["/data/abmf_nav.rnx", "/data/extra.rnx", "https://cdn.example.com/data/abmf_obs.rnx"]);
+});
+
 test("only the engine's own binary is an expected WebAssembly request", () => {
   const ledger = new FetchLedger(ENGINE);
   assert.equal(ledger.record("/assets/other_bg-1a2b3c4d.wasm", BASE), false);

@@ -257,10 +257,17 @@
                   </div>
                   <span id="attitude-date"></span>
                 </div>
+                <div class="attitude-progress" id="attitude-progress" hidden>
+                  <progress id="attitude-progress-bar" aria-label="Attitude epochs computed"></progress>
+                  <span id="attitude-progress-text"></span>
+                </div>
                 <canvas id="attitude-chart" class="attitude-chart" role="img"
                   aria-label="GPS yaw, nominal yaw, Sun elevation, and yaw mode by UTC hour"></canvas>
                 <div class="attitude-legend" id="attitude-legend"></div>
-                <div class="attitude-status" id="attitude-status" role="status">Awaiting broadcast navigation data.</div>
+                <div class="attitude-result">
+                  <div class="attitude-status" id="attitude-status" role="status">Awaiting broadcast navigation data.</div>
+                  <button class="track-btn attitude-retry" id="attitude-retry" type="button" hidden>RETRY</button>
+                </div>
                 <p class="attitude-note">One ABMF broadcast orbit per satellite, extrapolated beyond its fit interval. Yaw uses the 4.3 default geometric turn timing, sampled every 10 minutes: the chart shows the shape of each turn, not its start time to the second.</p>
               </div>
             </div>

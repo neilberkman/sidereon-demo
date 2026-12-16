@@ -49,6 +49,31 @@ export interface AttitudePoint {
   mode: AttitudeMode;
 }
 
+// Epochs in one day, 00:00 to 24:00 UTC inclusive.
+export const ATTITUDE_SAMPLE_COUNT = DAY_S / ATTITUDE_STEP_S + 1;
+// Epochs computed between progress reports.
+const PROGRESS_EVERY = 8;
+
+// What the day's computation is doing: building the broadcast orbit, then
+// evaluating the yaw law epoch by epoch. `points` holds the epochs computed
+// since the previous report.
+export interface AttitudeProgress {
+  phase: "orbit" | "yaw";
+  done: number;
+  total: number;
+  points: AttitudePoint[];
+}
+
+export type AttitudeProgressHandler = (progress: AttitudeProgress) => void;
+
+export const ATTITUDE_CANCELLED = "AttitudeCancelled";
+
+function cancelled(satellite: string): Error {
+  const error = new Error(`${satellite} attitude cancelled.`);
+  error.name = ATTITUDE_CANCELLED;
+  return error;
+}
+
 const pad = (value: string | number, width: number) => String(value).padStart(width);
 
 function sp3Date(seconds: number): string {
@@ -93,10 +118,25 @@ function broadcastTrajectory(record: BroadcastRecordJs, satellite: string): Orbi
   }
 }
 
+// Each epoch costs the GPS IIR and IIF laws about 60 ms in the 4.4.0 engine,
+// because the default geometric turn timing solves the noon and midnight turn
+// boundaries along the trajectory again for every epoch; the IIIA law has no
+// turns to solve and takes well under 1 ms. A day of 145 epochs therefore
+// takes seconds for most satellites. `onProgress` hears about each stretch of
+// epochs without holding up the next one. Between stretches the computation
+// yields, and stops with an AttitudeCancelled error once `wanted` is false.
 export async function sampleAttitudeDay(
   navBytes: Uint8Array,
   satellite: string,
+  onProgress?: AttitudeProgressHandler,
+  wanted: () => boolean = () => true,
 ): Promise<AttitudePoint[]> {
+  const report = async (progress: AttitudeProgress) => {
+    onProgress?.(progress);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (!wanted()) throw cancelled(satellite);
+  };
+  await report({ phase: "orbit", done: 0, total: ATTITUDE_SAMPLE_COUNT, points: [] });
   const records = parseRinexNavRecords(navBytes);
   let trajectory: OrbitAttitudeTrajectory;
   try {
@@ -116,6 +156,7 @@ export async function sampleAttitudeDay(
     const ttStart = START_UNIX_S - J2000_UNIX_S + ttOffset;
     const degrees = 180 / Math.PI;
     const points: AttitudePoint[] = [];
+    let reported = 0;
     for (let elapsedS = 0; elapsedS <= DAY_S; elapsedS += ATTITUDE_STEP_S) {
       const tdbS = tdbFromTtJ2000Seconds(ttStart + elapsedS);
       const attitude = gnssAttitude(law, trajectory, tdbS);
@@ -131,7 +172,10 @@ export async function sampleAttitudeDay(
       } finally {
         attitude.free();
       }
-      if (points.length % 8 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+      if (points.length % PROGRESS_EVERY === 0 || points.length === ATTITUDE_SAMPLE_COUNT) {
+        await report({ phase: "yaw", done: points.length, total: ATTITUDE_SAMPLE_COUNT, points: points.slice(reported) });
+        reported = points.length;
+      }
     }
     return points;
   } finally {

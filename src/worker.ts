@@ -26,7 +26,7 @@ import {
 } from "@neilberkman/sidereon";
 import { initEngine, parseTleFile, llToEcefUnit, EARTH_RADIUS_KM, type VisibleSat } from "./engine";
 import type { Constellation } from "./colors";
-import { sampleAttitudeDay } from "./attitude";
+import { sampleAttitudeDay, type AttitudeProgressHandler } from "./attitude";
 
 // km -> scene units, IDENTICAL to globe.ts (Earth radius = 1). The constellation
 // dot positions and comet trails this worker computes are uploaded straight into
@@ -142,6 +142,9 @@ interface SatMeta {
 
 let fleet: Fleet | null = null;
 let attitudeNav: Uint8Array | null = null;
+// The satellite whose attitude day the page currently wants; a day computing
+// for any other satellite stops at its next stretch of epochs.
+let attitudeWanted = "";
 let tleLinesByIndex: [string, string][] = [];
 let meta: SatMeta[] = [];
 // Catalog number -> fleet index, so `Constellation.visible` results (keyed by the
@@ -351,13 +354,28 @@ const api = {
     attitudeNav = nav;
   },
 
+  // The page picked another satellite: stop any day computing for a different one.
+  wantAttitude(satellite: string): void {
+    attitudeWanted = satellite;
+  },
+
   // The attitude panel can ask before the element sets arrive, or when they
   // never do, so this path starts the engine itself rather than relying on
-  // `init`.
-  async attitudeDay(satellite: string) {
+  // `init`. `onProgress` is a proxied callback on the page that hears about
+  // each stretch of epochs; the computation does not wait for its answer.
+  async attitudeDay(satellite: string, onProgress?: AttitudeProgressHandler) {
     if (!attitudeNav) throw new Error("Broadcast navigation data unavailable.");
+    attitudeWanted = satellite;
     await initEngine();
-    return sampleAttitudeDay(attitudeNav, satellite);
+    const report: AttitudeProgressHandler = (progress) => {
+      void Promise.resolve(onProgress?.(progress)).catch(() => {});
+    };
+    try {
+      return await sampleAttitudeDay(attitudeNav, satellite, report, () => attitudeWanted === satellite);
+    } finally {
+      // Close the callback's channel to the page.
+      (onProgress as Partial<Comlink.ProxyMethods> | undefined)?.[Comlink.releaseProxy]?.();
+    }
   },
 
   // A global coverage raster at one epoch: how many constellation satellites are

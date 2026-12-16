@@ -2664,6 +2664,53 @@ body.globe-focus .overlay-card {
   font: 11px/1.5 var(--mono);
   margin: 10px 0 0;
 }
+.attitude-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+.attitude-status.is-error {
+  color: #ffd9d9;
+  border-left: 2px solid var(--glo);
+  padding-left: 10px;
+}
+.attitude-retry {
+  margin-top: 10px;
+}
+/* While a day computes: a determinate bar (epochs done of the day's epochs)
+   and a line saying what the engine is doing. No animation: the bar moves only
+   when the worker reports. */
+.attitude-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 12px;
+  color: var(--text);
+  font: 11px/1.5 var(--mono);
+}
+.attitude-progress[hidden] {
+  display: none;
+}
+.attitude-progress progress {
+  appearance: none;
+  flex: 0 0 180px;
+  height: 6px;
+  border: 1px solid var(--line);
+  border-radius: 1px;
+  background: var(--panel-solid);
+  overflow: hidden;
+}
+.attitude-progress progress::-webkit-progress-bar {
+  background: var(--panel-solid);
+}
+.attitude-progress progress::-webkit-progress-value {
+  background: var(--cyan);
+}
+.attitude-progress progress::-moz-progress-bar {
+  background: var(--cyan);
+}
 .attitude-samples {
   max-height: 30vh;
   overflow: auto;

@@ -4,7 +4,9 @@
 // the page's own origin, and the engine's WebAssembly binary exactly once at
 // the one URL the engine is started from; any other request, including one for
 // the same path from another origin, another WebAssembly file, or a second
-// request for one of them, is unexpected.
+// request for one of them, is unexpected. The one exception is a retry the
+// visitor asks for after a data file failed to load: `allowRetry` expects that
+// file once more.
 
 export const EXHIBIT_ASSETS: ReadonlySet<string> = new Set([
   "/data/tle-refresh.json",
@@ -50,6 +52,15 @@ export class FetchLedger {
     }
     this.unexpected.push(url);
     return false;
+  }
+
+  // Expect one more request for a listed data file whose earlier request
+  // failed, because the visitor asked to retry it.
+  allowRetry(url: string, base: string): void {
+    const target = new URL(url, base);
+    if (target.origin === new URL(base).origin && EXHIBIT_ASSETS.has(target.pathname)) {
+      this.fetched.delete(target.pathname);
+    }
   }
 
   assets(): string[] {
