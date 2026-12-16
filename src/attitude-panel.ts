@@ -99,11 +99,13 @@ function drawChart(canvas: HTMLCanvasElement, points: AttitudePoint[]): void {
   trace(points.map((p) => wrapYaw(p.yawDeg)), yYaw, yawColor);
   trace(points.map((p) => wrapYaw(p.nominalDeg)), yYaw, nominalColor, true);
   trace(betas, yBeta, betaColor);
+  // The last band ends at the last computed epoch: 24:00 for a finished day,
+  // and no mode is shown for epochs a day still computing has not reached.
   let bandStart = left;
   points.forEach((p, i) => {
     const next = points[i + 1];
     if (next?.mode === p.mode) return;
-    const bandEnd = next ? x((p.elapsedS + next.elapsedS) / 2) : right;
+    const bandEnd = x(next ? (p.elapsedS + next.elapsedS) / 2 : p.elapsedS);
     ctx.fillStyle = modes[p.mode].color;
     ctx.fillRect(bandStart, yawBottom + 9, bandEnd - bandStart, 8);
     bandStart = bandEnd;
