@@ -1,9 +1,9 @@
 import {
   GnssAttitudeLaw,
+  GnssAttitudeProvider,
   GnssBlock,
   OrbitAttitudeTrajectory,
   TimeScale,
-  gnssAttitude,
   loadSp3,
   parseRinexNavRecords,
   tdbFromTtJ2000Seconds,
@@ -118,13 +118,13 @@ function broadcastTrajectory(record: BroadcastRecordJs, satellite: string): Orbi
   }
 }
 
-// Each epoch costs the GPS IIR and IIF laws about 60 ms in the 4.4.0 engine,
-// because the default geometric turn timing solves the noon and midnight turn
-// boundaries along the trajectory again for every epoch; the IIIA law has no
-// turns to solve and takes well under 1 ms. A day of 145 epochs therefore
-// takes seconds for most satellites. `onProgress` hears about each stretch of
-// epochs without holding up the next one. Between stretches the computation
-// yields, and stops with an AttitudeCancelled error once `wanted` is false.
+// Since 4.5.0, `GnssAttitudeProvider` caches solved geometric turn windows
+// across epochs on one trajectory while returning bit-identical yaw values.
+// A 145-epoch day takes about 1.5 s for eclipsing Block IIF satellites such as
+// G09, under 0.3 s for most IIR/IIF satellites, and under 50 ms for IIIA.
+// `onProgress` hears about each stretch of epochs without holding up the next
+// one. Between stretches the computation yields, and stops with an
+// AttitudeCancelled error once `wanted` is false.
 export async function sampleAttitudeDay(
   navBytes: Uint8Array,
   satellite: string,
@@ -149,9 +149,11 @@ export async function sampleAttitudeDay(
   }
   let block: GnssBlock | undefined;
   let law: GnssAttitudeLaw | undefined;
+  let provider: GnssAttitudeProvider | undefined;
   try {
     block = GnssBlock.fromIgsName(ATTITUDE_SATELLITES[satellite]);
     law = GnssAttitudeLaw.forBlock(block, Number(satellite.slice(1)));
+    provider = new GnssAttitudeProvider(law);
     const ttOffset = timescaleOffsetAtS(TimeScale.Utc, TimeScale.Tt, START_UNIX_S / DAY_S + 2440587.5);
     const ttStart = START_UNIX_S - J2000_UNIX_S + ttOffset;
     const degrees = 180 / Math.PI;
@@ -159,7 +161,7 @@ export async function sampleAttitudeDay(
     let reported = 0;
     for (let elapsedS = 0; elapsedS <= DAY_S; elapsedS += ATTITUDE_STEP_S) {
       const tdbS = tdbFromTtJ2000Seconds(ttStart + elapsedS);
-      const attitude = gnssAttitude(law, trajectory, tdbS);
+      const attitude = provider.attitude(trajectory, tdbS);
       try {
         points.push({
           elapsedS,
@@ -179,6 +181,7 @@ export async function sampleAttitudeDay(
     }
     return points;
   } finally {
+    provider?.free();
     law?.free();
     block?.free();
     trajectory.free();
