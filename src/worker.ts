@@ -477,9 +477,11 @@ const api = {
     startMicros: bigint,
     endMicros: bigint,
     thresholdKm: number,
-    coarseStepSeconds: number,
+    coarseStepSeconds: number | undefined,
     topN: number,
   ): ScreenResult {
+    // Omit finder options when no positive step is requested so 4.5.0's default
+    // Skyfield 1.54 TEME range-minima finder runs instead of the fixed-step scan.
     const hits = screenTcaCandidates(
       primaryL1,
       primaryL2,
@@ -487,7 +489,7 @@ const api = {
       startMicros,
       endMicros,
       thresholdKm,
-      { coarseStepSeconds },
+      coarseStepSeconds && coarseStepSeconds > 0 ? { coarseStepSeconds } : undefined,
     );
     const startMs = Number(startMicros / 1000n);
     const mapped: ConjunctionHit[] = (hits ?? []).map((h) => {

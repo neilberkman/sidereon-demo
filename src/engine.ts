@@ -389,8 +389,9 @@ export interface SppResult {
   usedSats: string[];
   residualsM: number[];
   residualRmsM: number;
-  // Dilution of precision from the converged geometry, straight from the
-  // engine's SppSolution. `null` only if the geometry was rank-deficient.
+  // Dilution of precision from the solve geometry (lines of sight before the
+  // final receiver update), straight from the engine's SppSolution. `null` only
+  // if the geometry was rank-deficient.
   dop: { gdop: number; pdop: number; hdop: number; vdop: number; tdop: number } | null;
   distanceFromHeaderM: number; // 3D distance from the RINEX header position
   computeMs: number; // coarse + corrected stages (coarse alone for RAW), measured when this result was computed

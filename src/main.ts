@@ -1207,8 +1207,8 @@ function drawSolveScatterCanvas(canvas: HTMLCanvasElement, points: SolveScatterP
   const pad = 30;
   const outer = Math.min(rect.width, rect.height) * 0.5 - pad;
 
-  // Log-radial target plot. The whole story of this panel is a 27 m raw error
-  // collapsing to ~2 m, which on a linear scale piles every interesting dot
+  // Log-radial target plot. The whole story of this panel is a ~25 m raw error
+  // collapsing to ~3 m, which on a linear scale piles every interesting dot
   // onto the center. Radius maps log10 of the horizontal error between a
   // 0.3 m floor and the outermost ring, so raw and corrected fixes separate
   // cleanly; bearing from the header position stays true. Values live in the legend, never
@@ -1270,7 +1270,7 @@ function drawSolveScatterCanvas(canvas: HTMLCanvasElement, points: SolveScatterP
 }
 
 // The legend rows carry the live numbers so the canvas never draws colliding
-// text: "RAW 27.06 m" reads better in a row than stacked over the dots.
+// text: "RAW 25.43 m" reads better in a row than stacked over the dots.
 function updateSolveScatterKeys(points: SolveScatterPoint[]): void {
   const keyForMarker: Record<string, SolveScatterPoint["key"]> = {
     raw: "none",
@@ -2219,7 +2219,7 @@ async function runConjunction(): Promise<void> {
       start,
       end,
       CONJ_THRESHOLD_KM,
-      60,
+      undefined,
       CONJ_TOP_N,
     );
     const ms = performance.now() - t0;
@@ -2629,8 +2629,8 @@ function refreshSolveOverlay() {
   const rawCfg = activeLabelFor(r);
 
   const cfg = activeLabelFor(c);
-  // Dilution of precision straight from each solve's converged geometry. "·"
-  // only if the geometry was rank-deficient (no Dop returned).
+  // Dilution of precision from each solve's geometry (lines of sight before the
+  // final receiver update). "·" only if the geometry was rank-deficient.
   const fmtDop = (v: number | undefined) => (v === undefined ? "·" : v.toFixed(2));
   const dopRows: [string, string, string][] = [
     ["PDOP", fmtDop(r.dop?.pdop), fmtDop(c.dop?.pdop)],
