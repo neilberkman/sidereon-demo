@@ -9,7 +9,7 @@ interfaces in Rust, Python, C, Go, Elixir, and JavaScript.
 | --- | --- | --- |
 | Rust | `cargo add sidereon` | crates.io/crates/sidereon |
 | Python | `pip install sidereon` | pypi.org/project/sidereon |
-| Elixir | `{:sidereon, "~> 4.4"}` in `mix.exs` | hex.pm/packages/sidereon |
+| Elixir | `{:sidereon, "~> 4.5"}` in `mix.exs` | hex.pm/packages/sidereon |
 | JavaScript / WASM | `npm i @neilberkman/sidereon` | npmjs.com/package/@neilberkman/sidereon |
 | Go | `go get sidereon.dev/go/v4` | pkg.go.dev/sidereon.dev/go/v4 |
 | C | link `libsidereon` + the cbindgen header | github.com/neilberkman/sidereon-c |
@@ -58,10 +58,11 @@ satellite on 2026-06-24 UTC, with the active yaw mode marked along the time axis
 The ABMF navigation file covers part of the day. The panel extrapolates one
 broadcast fit per satellite across the day and uses the default TDB Earth
 orientation for the trajectory. The expanded view lists UTC and TDB epochs,
-yaw, nominal yaw, Sun elevation, and mode. A day takes seconds for the GPS IIR
-and IIF blocks: the default geometric turn timing solves the noon and midnight
-turns again at each of the 145 epochs. While it computes, the panel counts the
-epochs done and draws them; a failure offers a retry.
+yaw, nominal yaw, Sun elevation, and mode. Since 4.5.0, `GnssAttitudeProvider`
+reuses solved geometric turn windows across the 145 epochs with bit-identical
+yaw (about 1.5 s for eclipsing Block IIF satellites such as G09, under 0.3 s
+for most IIR and IIF satellites, and under 50 ms for IIIA). While it computes,
+the panel counts the epochs done and draws them; a failure offers a retry.
 
 ## Bundled real data
 
