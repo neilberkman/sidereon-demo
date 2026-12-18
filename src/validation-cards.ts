@@ -23,7 +23,7 @@ export const VALID_CARDS: ValidationCard[] = [
   {
     title: "POSITIONING",
     text:
-      "Since 4.4.0, single-point and single-epoch static solves whiten the measurements by their pseudorange standard deviations and take RTKLIB’s scaled-pivot least-squares step, with RTKLIB’s geometric range and look angles. Precise orbits use RTKLIB’s eleven-epoch interpolator, and its satellite variances weight the solve. These changes can move the reported position. The figure below dates from 0.9.0 and describes that earlier path.",
+      "Since 4.5.0, single-point solves run RTKLIB’s estpos iteration with broadcast satposs placement, valsol GDOP checking, pre-update DOP, and estvel Doppler velocity; RINEX assembly converts each receive epoch to GPS time and to the ephemeris product’s time scale, and multi-epoch static solves use SciPy 1.18.0’s trust-region reflective iteration. Precise orbits use RTKLIB’s eleven-epoch interpolator, and its satellite variances weight the solve. These changes can move the reported position. The figure below dates from 0.9.0 and describes that earlier path.",
     evidence: [
       {
         value: "below 1 µm",
@@ -39,8 +39,8 @@ export const VALID_CARDS: ValidationCard[] = [
   { title: "DE440 SUN AND MOON", text: "The tested geocentric Sun and Moon state components from JPL DE440 match Orekit 13.1.10 at 0 ULP with Hipparchus 4.0.3." },
   { title: "ANALYTIC SUN AND MOON", text: "From 1990 to 2050, the analytic GCRS Sun is within 0.0102° and the Moon is within 0.346° and 1087 km of Orekit 13.1.10’s JPL DE440 states." },
   { title: "ECOM2", text: "Against Orekit 13.1.10 and Hipparchus 4.0.3, ECOM2 matches at 0 ULP across 12 orbit and shadow cases and 109 samples. This covers 327 acceleration components and 4,809 position, velocity, and coefficient partials." },
-  { title: "ORBIT DETERMINATION", text: "Against Orekit 13.1.10 batch least squares on the 2020-06-25 GPS G03 arc, fits estimating radiation pressure scale, constant RTN accelerations, or nine RTN terms agree within 7e-6 formal standard deviations, 4 µm in post-fit residuals, and 1e-8 in variance factors." },
-  { title: "ECOM2 PARAMETER ESTIMATION", text: "Against Orekit 13.1.10 batch least squares on the sunlit 2020-06-25 GPS G03 arc, the D0/Y0/B0, D2B1, and D4B1 estimates agree within 1.2e-6 formal standard deviations, 2.7 µm in post-fit residuals, and 1.1e-8 relative in variance factors." },
+  { title: "ORBIT DETERMINATION", text: "Against Orekit 13.1.10 and Hipparchus 4.0.3 batch least squares on the 289-position 2020-06-25 GPS G03 arc, default state-only SP3 fits (normalized QR with Dormand–Prince 8(5,3)) match at 0 ULP in initial state, covariance, and RTN RMS, and fits estimating radiation pressure scale, constant RTN accelerations, or nine RTN terms match at 0 ULP in state, parameters, formal standard deviations, covariances, variance factors, and post-fit residuals." },
+  { title: "ECOM2 PARAMETER ESTIMATION", text: "Against Orekit 13.1.10 and Hipparchus 4.0.3 batch least squares on the sunlit 2020-06-25 GPS G03 arc, the D0/Y0/B0, D2B1, and D4B1 estimates, formal standard deviations, covariances, variance factors, and post-fit residuals match at 0 ULP." },
   { title: "SPHERICAL-HARMONIC GRAVITY", text: "Against Orekit 13.1.10’s Holmes–Featherstone model on the same ICGEM files, acceleration differences are within 1.0e-15 of the acceleration magnitude through degree 36 and 8.6e-15 at degree 2190. Potentials agree within 1.4e-15 and time-variable coefficients match bit for bit." },
   { title: "EMBEDDED EGM96", text: "Against Orekit 13.1.10’s Holmes–Featherstone model through degree and order 36, the embedded EGM96 agrees within 8.8e-16 of the acceleration magnitude and 5.1e-16 of the potential." },
   { title: "J2 GRAVITY", text: "Orekit 13.1.10’s J2-only perturbation matches at 0 ULP for all 30 acceleration components and 90 position partials across ten GCRF cases." },

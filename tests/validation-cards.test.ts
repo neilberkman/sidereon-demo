@@ -44,16 +44,21 @@ test("the mean-of-date card states the 4.3.0 change and dates its figures to 4.2
   assert.ok((c.evidence ?? []).every((e) => e.release === "4.2.0"));
 });
 
-test("the positioning card states the 4.4.0 solve change and dates its figure before it", () => {
+test("the positioning card states the 4.5.0 solve change and dates its figure before it", () => {
   const c = card("POSITIONING");
-  assert.match(c.text, /Since 4\.4\.0.*scaled-pivot least-squares step/);
+  assert.match(c.text, /Since 4\.5\.0.*estpos/);
   assert.match(c.text, /eleven-epoch interpolator/);
   const evidence = c.evidence ?? [];
   assert.ok(evidence.some((e) => /µm/.test(e.value) && /reference trace/.test(e.source)));
   for (const e of evidence) {
     const [major, minor] = e.release.split(".").map(Number);
-    assert.ok(major < 4 || (major === 4 && minor < 4), `${e.value}: ${e.release}`);
+    assert.ok(major < 4 || (major === 4 && minor < 5), `${e.value}: ${e.release}`);
   }
+});
+
+test("orbit determination and ECOM2 parameter estimation cards report 0 ULP against Orekit 13.1.10", () => {
+  assert.match(card("ORBIT DETERMINATION").text, /Orekit 13\.1\.10.*0 ULP/);
+  assert.match(card("ECOM2 PARAMETER ESTIMATION").text, /Orekit 13\.1\.10.*0 ULP/);
 });
 
 test("card text is escaped into HTML", () => {

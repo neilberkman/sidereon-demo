@@ -59,7 +59,7 @@
       "surfaces": {
         "notebook": "/Users/neil/xuku/sidereon-python/examples/static_occupation_vs_cors.ipynb",
         "renderedNotebook": "/static-occupation/",
-        "browserQuickReplay": "live RTK panel, 40 obs epochs and 6 SP3 epochs"
+        "browserQuickReplay": "live RTK panel, 40 obs epochs and 24 SP3 epochs"
       },
       "sidereon": {
         "metrics": [
@@ -133,11 +133,11 @@
       },
       "data": {
         "epochs": 40,
-        "sp3Epochs": 6,
+        "sp3Epochs": 24,
         "assets": [
           "/data/rtk/WTZR00DEU_R_20201770000_01D_30S_MO_40epoch.rnx",
           "/data/rtk/WTZZ00DEU_R_20201770000_01D_30S_MO_40epoch.rnx",
-          "/data/rtk/GBM0MGXRAP_20201770000_01D_05M_ORB_6epoch.sp3"
+          "/data/rtk/GBM0MGXRAP_20201770000_01D_05M_ORB_24epoch.sp3"
         ]
       }
     },
