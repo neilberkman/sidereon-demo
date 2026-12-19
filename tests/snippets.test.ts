@@ -3,7 +3,7 @@ import test from "node:test";
 
 // The build defines the engine version; the snippets module reads it when it
 // builds the install lines, so define it before loading the module.
-(globalThis as { __SIDEREON_VERSION__?: string }).__SIDEREON_VERSION__ = "4.5.0";
+(globalThis as { __SIDEREON_VERSION__?: string }).__SIDEREON_VERSION__ = "4.5.1";
 const { CAPABILITIES, FOLD_CLOSE, FOLD_OPEN, LANGUAGES, splitFold, stripFold } = await import("../src/snippets.js");
 
 const examples = LANGUAGES.flatMap((lang) =>
