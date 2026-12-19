@@ -70,6 +70,8 @@ jobs:
           for major in v3 v4; do
             grep -Fq "<meta name=\"go-import\" content=\"sidereon.dev/go/${major} git https://github.com/neilberkman/sidereon-go\">" "dist/go/${major}/index.html"
           done
+      - name: Compress the engine
+        run: node scripts/brotli-engine.mjs dist dist-br
       - name: Upload to BunnyCDN and purge
         if: github.event_name != 'pull_request'
         env:
@@ -79,7 +81,9 @@ jobs:
           import json
           import mimetypes
           import os
+          import time
           from pathlib import Path
+          from urllib.error import HTTPError, URLError
           from urllib.parse import quote
           from urllib.request import Request, urlopen
 
@@ -95,10 +99,45 @@ jobs:
           if not files:
               raise RuntimeError("production build is empty")
 
+          # The engine is stored brotli-compressed. Pages go last, after the CDN is seen serving that engine as
+          # brotli, so a missing CDN rule stops the deploy while the live pages still name the previous engine.
+          def stored(relative):
+              compressed = Path("dist-br") / relative
+              return compressed if compressed.is_file() else Path("dist") / relative
+
+          def content_encodings(response):
+              return [value.strip().lower() for value in (response.headers.get_all("Content-Encoding") or [])]
+
+          def check_engine(relative):
+              url = f"https://sidereon.dev/{quote(relative, safe='/')}"
+              expected = stored(relative).read_bytes()
+              for _ in range(24):
+                  try:
+                      request = Request(url, headers={"Accept-Encoding": "gzip, deflate, br"})
+                      with urlopen(request, timeout=60) as response:
+                          if content_encodings(response) == ["br"] and response.read() == expected:
+                              print(f"CDN serves {relative} as brotli")
+                              return
+                  except (HTTPError, URLError, TimeoutError):
+                      pass
+                  time.sleep(5)
+              raise RuntimeError(f"CDN does not serve {relative} as the uploaded brotli bytes")
+
+          engines = [path.relative_to("dist-br").as_posix() for path in Path("dist-br").rglob("*.br.wasm") if path.is_file()]
+          if len(engines) != 1:
+              raise RuntimeError(f"expected one compressed engine, found {engines}")
+          if not (Path("dist") / engines[0]).is_file():
+              raise RuntimeError(f"compressed engine {engines[0]} is missing from dist")
+          files.sort(key=lambda path: path.suffix == ".html")
+          checked = False
+
           for path in files:
               relative = path.relative_to("dist").as_posix()
+              if path.suffix == ".html" and not checked:
+                  check_engine(engines[0])
+                  checked = True
               content_type = mimetypes.guess_type(relative)[0] or "application/octet-stream"
-              data = path.read_bytes()
+              data = stored(relative).read_bytes()
               request = Request(
                   f"https://ny.storage.bunnycdn.com/{zone_name}/{quote(relative, safe='/')}",
                   data=data,
@@ -179,15 +218,28 @@ jobs:
 
           # The purge returns before every edge serves the new files. The browser checks
           # below fetch hashed assets and panel data lazily, so each must already match the build.
+          # Compressed files are requested as a browser would and checked for Content-Encoding: br;
+          # this client does not decode them.
+          def content_encodings(response):
+              return [value.strip().lower() for value in (response.headers.get_all("Content-Encoding") or [])]
+
           files = sorted(path for path in Path("dist").rglob("*") if path.is_file())
-          pending = {path.relative_to("dist").as_posix(): hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
+          pending = {}
+          for path in files:
+              relative = path.relative_to("dist")
+              compressed = Path("dist-br") / relative
+              is_brotli = compressed.is_file()
+              data = (compressed if is_brotli else path).read_bytes()
+              pending[relative.as_posix()] = (hashlib.sha256(data).hexdigest(), is_brotli)
           deadline = time.monotonic() + 300
           while pending and time.monotonic() < deadline:
-              for relative, digest in list(pending.items()):
+              for relative, (digest, is_brotli) in list(pending.items()):
                   url = f"https://sidereon.dev/{quote(relative, safe='/')}"
+                  headers = {"Accept-Encoding": "gzip, deflate, br"} if is_brotli else {}
                   try:
-                      with urlopen(Request(url), timeout=60) as response:
-                          if hashlib.sha256(response.read()).hexdigest() == digest:
+                      with urlopen(Request(url, headers=headers), timeout=60) as response:
+                          encoding_ok = content_encodings(response) == ["br"] if is_brotli else True
+                          if encoding_ok and hashlib.sha256(response.read()).hexdigest() == digest:
                               del pending[relative]
                   except (HTTPError, URLError, TimeoutError):
                       pass

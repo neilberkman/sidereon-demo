@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-br/
 .vite/
 .DS_Store
 *.local

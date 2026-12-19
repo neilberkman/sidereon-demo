@@ -11,10 +11,18 @@ const pkgPath = fileURLToPath(
 );
 const sidereonVersion: string = JSON.parse(readFileSync(pkgPath, "utf8")).version;
 
+// The engine binary is built as *.br.wasm. The deploy uploads it brotli-compressed, and the CDN labels that name
+// `Content-Encoding: br`. The page and the worker bundle name it alike, so the build holds one copy.
+const output = {
+  assetFileNames: ({ names }: { names: string[] }) =>
+    names.some((name) => name.endsWith(".wasm")) ? "assets/[name]-[hash].br.wasm" : "assets/[name]-[hash][extname]",
+};
+
 export default defineConfig({
   // wasm-pack web output + explicit ?url wasm import; no extra plugins needed.
   server: { port: 5173 },
-  build: { target: "esnext" },
+  build: { target: "esnext", rolldownOptions: { output } },
+  worker: { rolldownOptions: { output } },
   define: {
     __SIDEREON_VERSION__: JSON.stringify(sidereonVersion),
   },
