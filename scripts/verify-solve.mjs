@@ -7,7 +7,10 @@
 //   (d) with every exhibit loaded and the page then taken offline, every
 //       re-solve still works, the pill reads "COMPUTED IN THIS TAB" and no
 //       request beyond the exhibits' data files was made
-//   (e) screenshots of the panel at a couple of settings
+//   (e) the engine binary is requested once, by the page or any of its workers
+//   (f) the page still starts when the engine binary is served with a
+//       parameterized Content-Type header (application/wasm; charset=utf-8)
+//   (g) screenshots of the panel at a couple of settings
 import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
 
@@ -19,6 +22,10 @@ const fail = [];
 const errors = [];
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+let engineRequests = 0;
+// Counted, not intercepted: interception turns the browser cache off, and several loads
+// sharing one cache entry is what fails in a private window.
+page.context().on("request", (r) => new URL(r.url()).pathname.endsWith(".wasm") && engineRequests++);
 page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
 page.on("pageerror", (e) => errors.push("pageerror: " + e.message));
 
@@ -203,7 +210,47 @@ if (net !== "COMPUTED IN THIS TAB") fail.push(`net-pill = ${JSON.stringify(net)}
 const unexpected = await page.evaluate(() => window.__sidereonNet.unexpected());
 if (unexpected.length) fail.push(`unexpected requests: ${unexpected.join(", ")}`);
 
+// ---- (f) parameterized wasm Content-Type falls back to arrayBuffer compile ----
+const paramContext = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
+const paramPage = await paramContext.newPage();
+const paramErrors = [];
+let paramEngineRequests = 0;
+paramPage.on("console", (m) => m.type() === "error" && paramErrors.push(m.text()));
+paramPage.on("pageerror", (e) => paramErrors.push("pageerror: " + e.message));
+await paramContext.route("**/*.wasm", async (route) => {
+  paramEngineRequests++;
+  const response = await route.fetch();
+  await route.fulfill({
+    status: response.status(),
+    body: await response.body(),
+    contentType: "application/wasm; charset=utf-8",
+  });
+});
+await paramPage.goto(BASE, { waitUntil: "load" });
+await paramPage.waitForFunction(() => window.__SIDEREON_READY === true, { timeout: 30000 });
+const paramState = await paramPage.evaluate(() => ({
+  badge: document.getElementById("wasm-badge")?.textContent?.trim() ?? "",
+  toast: document.getElementById("err-toast")?.hidden ? "" : document.getElementById("err-toast")?.textContent?.trim() ?? "",
+  globeReady: document.getElementById("globe-host")?.classList.contains("ready") ?? false,
+  net: document.getElementById("net-pill")?.textContent?.trim() ?? "",
+}));
+await paramContext.close();
+console.log("=== parameterized wasm MIME:", JSON.stringify({ ...paramState, engineRequests: paramEngineRequests }));
+if (paramState.badge !== "WASM · HOT")
+  fail.push(`parameterized wasm MIME: wasm-badge = ${JSON.stringify(paramState.badge)}`);
+if (paramState.toast)
+  fail.push(`parameterized wasm MIME: err-toast = ${JSON.stringify(paramState.toast)}`);
+if (!paramState.globeReady)
+  fail.push("parameterized wasm MIME: #globe-host not ready");
+if (paramState.net !== "COMPUTED IN THIS TAB")
+  fail.push(`parameterized wasm MIME: net-pill = ${JSON.stringify(paramState.net)}`);
+if (paramEngineRequests !== 1)
+  fail.push(`parameterized wasm MIME: engine binary requested ${paramEngineRequests} times, expected 1`);
+for (const e of paramErrors) errors.push(`parameterized wasm MIME: ${e}`);
+
 await browser.close();
+console.log("=== engine requests:", engineRequests);
+if (engineRequests !== 1) fail.push(`engine binary requested ${engineRequests} times, expected 1`);
 if (errors.length) fail.push(`${errors.length} console error(s)`);
 
 console.log("\n=== NET pill:", JSON.stringify(net));
