@@ -33,9 +33,8 @@ import init, {
   type Sp3,
 } from "@neilberkman/sidereon";
 // The engine binary, by the URL the build gives it. The package's exports do
-// not list the file, so it is addressed by path. Passing this URL to `init`
-// makes it the one engine request the page makes, and the request accounting
-// expects exactly this URL.
+// not list the file, so it is addressed by path. It is the one engine request
+// the page makes, and the request accounting expects exactly this URL.
 import engineWasmUrl from "../node_modules/@neilberkman/sidereon/pkg/sidereon_bg.wasm?url";
 import type { Constellation } from "./colors";
 import { formatCivil, receptionInstant, type ReceptionInstant } from "./reception-time";
@@ -78,14 +77,47 @@ export interface Sat {
 
 export const ENGINE_WASM_URL: string = engineWasmUrl;
 
+let engineModule: Promise<WebAssembly.Module> | null = null;
+
+// Streaming compilation requires the exact `application/wasm` MIME type with no
+// parameters; any other header (such as `application/wasm; charset=utf-8`), a
+// runtime without `compileStreaming`, or a streaming rejection before the body
+// is read falls back to compiling the buffered bytes.
+async function compileEngine(): Promise<WebAssembly.Module> {
+  const response = await okFetch(ENGINE_WASM_URL);
+  const isWasmMime = response.headers.get("content-type")?.trim().toLowerCase() === "application/wasm";
+  if (isWasmMime && typeof WebAssembly.compileStreaming === "function") {
+    try {
+      return await WebAssembly.compileStreaming(response);
+    } catch (e) {
+      if (response.bodyUsed) throw e;
+    }
+  }
+  return WebAssembly.compile(await response.arrayBuffer());
+}
+
+// The engine binary, fetched and compiled once. The page hands the compiled
+// module to its workers, so they neither download nor compile it again.
+// Several downloads at once also fail in a private Chromium window when the
+// binary is larger than its cache accepts: the ones that share the cache entry
+// are cut off. A failed load is forgotten so a later call can try again.
+export function loadEngineModule(): Promise<WebAssembly.Module> {
+  engineModule ??= compileEngine().catch((e: unknown) => {
+    engineModule = null;
+    throw e;
+  });
+  return engineModule;
+}
+
 let engineStart: Promise<void> | null = null;
 
 // One instantiation per thread, however many callers ask at once: two
 // overlapping starts would each instantiate the module, and the second would
 // replace the memory the first caller's handles live in. A failed start is
-// forgotten so a later call can try again.
-export function initEngine(): Promise<void> {
-  engineStart ??= init({ module_or_path: ENGINE_WASM_URL }).then(
+// forgotten so a later call can try again. A worker passes the module the page
+// compiled; the page itself passes nothing and loads it.
+export function initEngine(module?: WebAssembly.Module): Promise<void> {
+  engineStart ??= init({ module_or_path: module ?? loadEngineModule() }).then(
     () => undefined,
     (e: unknown) => {
       engineStart = null;

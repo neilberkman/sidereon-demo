@@ -15,6 +15,7 @@ import {
 import {
   ENGINE_WASM_URL,
   initEngine,
+  loadEngineModule,
   parseTleFile,
   okFetch,
   nowMicros,
@@ -178,6 +179,10 @@ function createObserveWorker() {
   const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
   return { worker, api: Comlink.wrap<ObserveWorkerApi>(worker) };
 }
+// Start a worker on the element sets with the engine the page has compiled.
+async function startWorker(api: Comlink.Remote<ObserveWorkerApi>): Promise<number> {
+  return api.init(tleSources, await loadEngineModule());
+}
 const animationWorker = createObserveWorker();
 const animationApi = animationWorker.api;
 const sceneWorker = createObserveWorker();
@@ -189,7 +194,7 @@ let passWorkerReady: Promise<number> | null = null;
 
 function ensureClickWorkerReady(): Promise<number> {
   if (!clickWorkerReady) {
-    clickWorkerReady = clickWorker.api.init(tleSources).catch((e) => {
+    clickWorkerReady = startWorker(clickWorker.api).catch((e) => {
       clickWorkerReady = null;
       throw e;
     });
@@ -205,7 +210,7 @@ function resetClickWorker(): void {
 
 function ensurePassWorkerReady(): Promise<number> {
   if (!passWorkerReady) {
-    passWorkerReady = passWorker.api.init(tleSources).catch((e) => {
+    passWorkerReady = startWorker(passWorker.api).catch((e) => {
       passWorkerReady = null;
       throw e;
     });
@@ -405,7 +410,7 @@ async function boot() {
       attitudeReady = attitudeInputs(okFetch(ABMF_NAV_URL).then((r) => r.arrayBuffer()));
     }
     await attitudeReady;
-    return observeApi.attitudeDay(satellite, Comlink.proxy(onProgress));
+    return observeApi.attitudeDay(satellite, await loadEngineModule(), Comlink.proxy(onProgress));
   }, (satellite) => void observeApi.wantAttitude(satellite).catch(() => {}));
 
   setupLazyExhibits();
@@ -488,8 +493,8 @@ async function startConstellation(): Promise<void> {
     // Sat array (wasm Tle handles can't be shared) and warms its wasm engine.
     // The animation and live/lab workers are awaited; click/pass workers warm in
     // parallel.
-    const animationReady = animationApi.init(tleSources);
-    const sceneReady = observeApi.init(tleSources);
+    const animationReady = startWorker(animationApi);
+    const sceneReady = startWorker(observeApi);
     void ensureClickWorkerReady().catch((e) => console.warn("[sidereon] click worker warmup failed", e));
     void ensurePassWorkerReady().catch((e) => console.warn("[sidereon] pass worker warmup failed", e));
 

@@ -339,8 +339,9 @@ const api = {
   // Constellation; the plain prn/constellation labels are kept in `meta`, in fleet
   // order (which matches the main thread's Sat[] because both parse the identical
   // sources, in order, with the same parseTleFile). Returns the satellite count.
-  async init(sources: TleSource[]): Promise<number> {
-    await initEngine();
+  // `engine` is the module the page compiled.
+  async init(sources: TleSource[], engine: WebAssembly.Module): Promise<number> {
+    await initEngine(engine);
     const parsed = sources.flatMap((src) => parseTleFile(src.text, src.constellation));
     meta = parsed.map((s) => ({ prn: s.prn, constellation: s.constellation }));
     indexByCatalog = new Map(parsed.map((s, i) => [s.tle.catalogNumber, i]));
@@ -363,10 +364,10 @@ const api = {
   // never do, so this path starts the engine itself rather than relying on
   // `init`. `onProgress` is a proxied callback on the page that hears about
   // each stretch of epochs; the computation does not wait for its answer.
-  async attitudeDay(satellite: string, onProgress?: AttitudeProgressHandler) {
+  async attitudeDay(satellite: string, engine: WebAssembly.Module, onProgress?: AttitudeProgressHandler) {
     if (!attitudeNav) throw new Error("Broadcast navigation data unavailable.");
     attitudeWanted = satellite;
-    await initEngine();
+    await initEngine(engine);
     const report: AttitudeProgressHandler = (progress) => {
       void Promise.resolve(onProgress?.(progress)).catch(() => {});
     };
