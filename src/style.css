@@ -1324,7 +1324,7 @@ main {
 }
 .valid-evidence {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: 6px 12px;
   margin: 14px 0 0;
   padding-top: 12px;
@@ -1339,6 +1339,7 @@ main {
 }
 .valid-evidence dd {
   margin: 0;
+  overflow-wrap: anywhere;
   color: #9fc4c8;
 }
 .valid-evidence .valid-release {
