@@ -61,6 +61,12 @@ test("orbit determination and ECOM2 parameter estimation cards report 0 ULP agai
   assert.match(card("ECOM2 PARAMETER ESTIMATION").text, /Orekit 13\.1\.10.*0 ULP/);
 });
 
+test("eclipse cards claim 0 ULP only for full sunlight or full shadow", () => {
+  assert.match(card("ECOM2").text, /0 ULP in all 63 samples in full sunlight or full shadow/);
+  assert.match(card("ECLIPSE AND RADIATION PRESSURE").text, /49 of 144 cases in full sunlight or full shadow match at 0 ULP/);
+  assert.match(card("ECLIPSE GEOMETRY").text, /Every fraction stays within \[0, 1\]/);
+});
+
 test("card text is escaped into HTML", () => {
   assert.match(validationCardHtml({ title: "FRAMES & TIME", text: "a < b" }), /FRAMES &amp; TIME.*a &lt; b/);
 });
