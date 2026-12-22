@@ -20,6 +20,7 @@ function readChart(canvas) {
   const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
   const bar = document.getElementById("attitude-progress-bar");
   return {
+    visible: document.getElementById("attitude-progress").checkVisibility(),
     max: bar.max,
     value: bar.value,
     text: document.getElementById("attitude-progress-text").textContent,
@@ -85,14 +86,19 @@ try {
   // While G09's day computes, the panel says what the engine is doing, shows
   // how many of the day's epochs are done, and draws the epochs it has.
   const progress = page.locator("#attitude-progress");
-  await page.waitForFunction(() => document.getElementById("attitude-progress-bar").value >= 8, undefined, { timeout: 60000 });
-  const midway = await chart.evaluate(readChart);
+  // The page is read in the frame that first shows progress: G09's day can end
+  // before a second call from here reaches it.
+  const midway = await (await page.waitForFunction(
+    `document.getElementById("attitude-progress-bar").value >= 8 && (${readChart})(document.getElementById("attitude-chart"))`,
+    undefined,
+    { timeout: 60000 },
+  )).jsonValue();
   assert.equal(midway.max, 145);
   assert.ok(midway.value > 0 && midway.value < 145, `progress ${midway.value} of 145`);
   assert.match(midway.text, /^Evaluating the BLOCK IIF yaw law · epoch \d+ of 145 · \d\d:\d\d UTC$/);
   assert.equal(midway.status, "Computing G09 attitude…");
   assert.ok(midway.drawn, "the epochs computed so far are drawn");
-  assert.ok(await progress.isVisible());
+  assert.ok(midway.visible);
   // The MODE band covers the epochs computed so far and stops at the last one:
   // no mode is shown for the rest of the day.
   const last = utcSeconds(midway.text);
