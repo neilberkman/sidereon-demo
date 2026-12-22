@@ -60,9 +60,10 @@ broadcast fit per satellite across the day and uses the default TDB Earth
 orientation for the trajectory. The expanded view lists UTC and TDB epochs,
 yaw, nominal yaw, Sun elevation, and mode. Since 4.5.0, `GnssAttitudeProvider`
 reuses solved geometric turn windows across the 145 epochs with bit-identical
-yaw (about 1.5 s for eclipsing Block IIF satellites such as G09, under 0.3 s
-for most IIR and IIF satellites, and under 50 ms for IIIA). While it computes,
-the panel counts the epochs done and draws them; a failure offers a retry.
+yaw. With 4.7.0 in Node.js on an Apple M1 Max, a day takes about 0.9 s for G09,
+1.4 s for G15, 0.15 s for the other Block IIR and IIF satellites, and 0.05 s for
+Block IIIA. While it computes, the panel counts the epochs done and draws them;
+a failure offers a retry.
 
 ## Bundled real data
 
