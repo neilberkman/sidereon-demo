@@ -33,12 +33,12 @@ export const VALID_CARDS: ValidationCard[] = [
       },
     ],
   },
-  { title: "INTEGRITY", text: "ARAIM protection levels checked against the WG-C Reference ADD v3.0 worked example, matching the published horizontal and vertical protection levels and the intermediate quantities to their published precision." },
+  { title: "INTEGRITY", text: "ARAIM protection levels checked against the worked examples of the WG-C Reference ADD v3.0 and v3.1. Vertical protection levels and the intermediate quantities match to one unit in the last published digit. The horizontal levels are 14.42 m (v3.0) and 13.41 m (v3.1), where 14.5 m and 13.45 m are published: sidereon solves the integrity equation exactly, while the published search stops within 0.05 m on each axis and returns the upper end." },
   { title: "GNSS DATA QUALITY", text: "Completeness and signal-strength QC cross-checked against an independent extraction oracle on real IGS multi-GNSS stations, MP1/MP2 multipath matched to teqc +qc to sub-micrometer, and RTCM carrier-phase lock-time indicators cross-checked against an RTKLIB convbin decode." },
   { title: "IERS 2010 EARTH ORIENTATION", text: "The tested raw CIRF, TIRF, and ITRF orientations match Orekit 13.1.10 at 0 ULP with Hipparchus 4.0.3. The GPS G03 SP3 comparison against Orekit’s factory frame agrees within 12 µm per position and 30 µm over the arc." },
   { title: "DE440 SUN AND MOON", text: "The tested geocentric Sun and Moon state components from JPL DE440 match Orekit 13.1.10 at 0 ULP with Hipparchus 4.0.3." },
   { title: "ANALYTIC SUN AND MOON", text: "From 1990 to 2050, the analytic GCRS Sun is within 0.0102° and the Moon is within 0.346° and 1087 km of Orekit 13.1.10’s JPL DE440 states." },
-  { title: "ECOM2", text: "Against Orekit 13.1.10 and Hipparchus 4.0.3, ECOM2 matches at 0 ULP across 12 orbit and shadow cases and 109 samples. This covers 327 acceleration components and 4,809 position, velocity, and coefficient partials." },
+  { title: "ECOM2", text: "Against Orekit 13.1.10 and Hipparchus 4.0.3 across 12 orbit and shadow cases, ECOM2 matches at 0 ULP in all 63 samples in full sunlight or full shadow. This covers 189 acceleration components and 2,799 position, velocity, and coefficient partials. In the 46 partial-eclipse samples, lighting ratios agree with Orekit’s formula within 2e-6." },
   { title: "ORBIT DETERMINATION", text: "Against Orekit 13.1.10 and Hipparchus 4.0.3 batch least squares on the 289-position 2020-06-25 GPS G03 arc, default state-only SP3 fits (normalized QR with Dormand–Prince 8(5,3)) match at 0 ULP in initial state, covariance, and RTN RMS, and fits estimating radiation pressure scale, constant RTN accelerations, or nine RTN terms match at 0 ULP in state, parameters, formal standard deviations, covariances, variance factors, and post-fit residuals." },
   { title: "ECOM2 PARAMETER ESTIMATION", text: "Against Orekit 13.1.10 and Hipparchus 4.0.3 batch least squares on the sunlit 2020-06-25 GPS G03 arc, the D0/Y0/B0, D2B1, and D4B1 estimates, formal standard deviations, covariances, variance factors, and post-fit residuals match at 0 ULP." },
   { title: "SPHERICAL-HARMONIC GRAVITY", text: "Against Orekit 13.1.10’s Holmes–Featherstone model on the same ICGEM files, acceleration differences are within 1.0e-15 of the acceleration magnitude through degree 36 and 8.6e-15 at degree 2190. Potentials agree within 1.4e-15 and time-variable coefficients match bit for bit." },
@@ -46,7 +46,7 @@ export const VALID_CARDS: ValidationCard[] = [
   { title: "J2 GRAVITY", text: "Orekit 13.1.10’s J2-only perturbation matches at 0 ULP for all 30 acceleration components and 90 position partials across ten GCRF cases." },
   { title: "ANALYTIC PROPAGATION", text: "Eckstein–Hechler agrees with Orekit 13.1.10 within 2.3 µm in position over seven days. Replaying Orekit’s Brouwer–Lyddane terms agrees within 76 µm over seven days. Against numerical integration of the same zonal field, the radial difference within a day stays within 60 m with Brouwer’s published terms. The difference with Orekit’s terms is 2 to 22 km. Near-circular LEO conversions converge in 4 to 7 iterations." },
   { title: "PREDICTED ORBIT SCORING", text: "On identical states, radial, transverse, and normal differences agree with Orekit 13.1.10’s QSW frame to 6e-16 of the difference. For IGS ultra-rapid predictions scored against final orbits, the comparison agrees within 1.3e-8 m radially and 5.2e-8 m transversely and normally." },
-  { title: "ECLIPSE AND RADIATION PRESSURE", text: "Against Orekit 13.1.10 and Hipparchus 4.0.3, the tested apparent-disc lighting ratios and gradients match at 0 ULP for single-body and non-mutual two-body eclipses. The radiation pressure comparison also checks acceleration, position partials, and radiation pressure coefficient partials across 144 cases at 0 ULP." },
+  { title: "ECLIPSE AND RADIATION PRESSURE", text: "Since 4.7.0, partial and annular eclipses use a lens-area formula that avoids the cancellation in Orekit’s. Against Orekit 13.1.10 and Hipparchus 4.0.3, the 49 of 144 cases in full sunlight or full shadow match at 0 ULP in lighting ratio, gradient, radiation pressure acceleration, and its position and coefficient partials. In the 95 partial and annular cases, lighting ratios agree within 2e-6. Where the discs of Earth and Moon overlap, the comparison applies Orekit’s formula to their union." },
   {
     title: "GNSS TURN TIMING",
     text:
@@ -84,7 +84,7 @@ export const VALID_CARDS: ValidationCard[] = [
       },
     ],
   },
-  { title: "ECLIPSE GEOMETRY", text: "Against the 40-digit Montenbruck and Gill reference and quadrature, the Moon annular case differs by 8.408e-10. Earth and combined eclipses differ by up to 1.163e-9. In 144 cases, sidereon reproduced Orekit 13.1.10’s apparent-disc lighting ratios bit for bit, including grazing values up to 1.423e-6 outside [0, 1] due to floating-point error in Orekit’s formula." },
+  { title: "ECLIPSE GEOMETRY", text: "Against the 40-digit Montenbruck and Gill reference, Earth and Moon eclipse fractions agree within 1e-13, and combined eclipses agree with quadrature within 1e-12. Every fraction stays within [0, 1], where floating-point error in Orekit 13.1.10’s formula gives grazing values up to 1.423e-6 outside." },
   {
     title: "MEAN EQUATOR AND EQUINOX OF DATE",
     text:
