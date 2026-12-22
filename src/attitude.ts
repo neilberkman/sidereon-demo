@@ -120,8 +120,9 @@ function broadcastTrajectory(record: BroadcastRecordJs, satellite: string): Orbi
 
 // Since 4.5.0, `GnssAttitudeProvider` caches solved geometric turn windows
 // across epochs on one trajectory while returning bit-identical yaw values.
-// A 145-epoch day takes about 1.5 s for eclipsing Block IIF satellites such as
-// G09, under 0.3 s for most IIR/IIF satellites, and under 50 ms for IIIA.
+// With 4.7.0 in Node.js on an Apple M1 Max, a 145-epoch day takes about 0.9 s
+// for G09, 1.4 s for G15, 0.15 s for the other Block IIR and IIF satellites, and
+// 0.05 s for Block IIIA.
 // `onProgress` hears about each stretch of epochs without holding up the next
 // one. Between stretches the computation yields, and stops with an
 // AttitudeCancelled error once `wanted` is false.
