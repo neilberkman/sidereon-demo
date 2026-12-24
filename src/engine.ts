@@ -380,6 +380,7 @@ export function upcomingPasses(
   try {
     for (const s of sats) {
       try {
+        // Step and tolerance as in the worker's passes().
         const passes = s.tle.findPasses(station, start, end, maskDeg, 120, 1e-3);
         for (const p of passes) {
           const aos = new Date(Number(p.aosUnixUs / 1000n));
@@ -463,7 +464,6 @@ export interface SppData {
   observations: { satelliteId: string; pseudorangeM: number }[];
   glonassChannels: [number, number][];
   klobuchar: { alpha: number[]; beta: number[] };
-  met: { pressureHpa: number; temperatureK: number; relativeHumidity: number };
   // The one reception instant everything below is derived from: GPS time for
   // the solver and the elevation mask, UTC for display only.
   reception: ReceptionInstant;
@@ -483,11 +483,6 @@ export interface SppData {
 }
 
 const C_M_S = 299792458; // speed of light, m/s (clock bias -> metres)
-
-// Standard tropical sea-level surface meteorology for the Saastamoinen
-// troposphere model at coastal Guadeloupe. Engaged only when the troposphere
-// correction is on; the headline RAW fix uses none of it.
-const ABMF_MET = { pressureHpa: 1013.0, temperatureK: 299.0, relativeHumidity: 0.75 };
 
 // GPS-UTC from the observation header's LEAP SECONDS record, else the
 // navigation header. A count the observation header states against BeiDou time
@@ -632,7 +627,6 @@ export async function loadSppData(files: AbmfFiles = fetchAbmfFiles()): Promise<
     observations,
     glonassChannels,
     klobuchar,
-    met: ABMF_MET,
     reception,
     tRxJ2000S: reception.gpsJ2000S,
     tRxSecondOfDayS: reception.gpsSecondOfDayS,
@@ -762,14 +756,11 @@ function coarseStage(data: SppData, elevationMaskDeg: number) {
     tRxSecondOfDayS: data.tRxSecondOfDayS,
     dayOfYear: data.dayOfYear,
     glonassChannels: data.glonassChannels,
-    met: data.met,
-    withGeodetic: true,
   };
   const t0 = performance.now();
   const coarse = data.nav.solveBroadcast({
     ...base,
     corrections: { ionosphere: false, troposphere: false },
-    initialGuess: [0, 0, 0, 0],
   });
   return { base, coarse, coarseMs: performance.now() - t0 };
 }
@@ -814,8 +805,8 @@ function correctedStage(
 // fully data-derived: a coarse no-atmosphere fix from the geocentre provides the
 // linearization seed, then the requested corrections are solved from that seed.
 // `corrections.ionosphere` engages the broadcast Klobuchar model; `troposphere`
-// engages Saastamoinen from the surface met. With no corrections the coarse fix
-// IS the result.
+// engages Saastamoinen with the standard atmosphere, since the bundled files hold
+// no weather. With no corrections the coarse fix IS the result.
 export function solveSpp(
   data: SppData,
   corrections: Corrections = { ionosphere: false, troposphere: false },
@@ -896,19 +887,10 @@ const RTK_ASSETS = {
 const WTZR_MARKER_ECEF_M: [number, number, number] = [4075580.3111, 931854.0543, 4801568.2808];
 const WTZZ_MARKER_ECEF_M: [number, number, number] = [4075579.1913, 931853.3696, 4801569.1897];
 
-const RTK_ARC_OPTIONS = { maxEpochs: 40, includePredictionTime: false };
-const RTK_MODEL = {
-  codeSigmaM: 2.0,
-  phaseSigmaM: 0.01,
-  sagnac: true,
-  stochastic: "simple" as const,
-  elevationWeighting: true,
-};
-const RTK_SOLVE_OPTIONS = {
-  positionTolM: 1.0e-4,
-  ambiguityTolM: 1.0e-4,
-  maxIterations: 10,
-};
+// The solve of a prepared arc requires a measurement model and prior sigmas.
+// These are the values the solves from RINEX take when none are stated.
+const RTK_SEQUENTIAL_MODEL = { codeSigmaM: 0.3, phaseSigmaM: 0.003 };
+const RTK_PRIOR_SIGMA_M = 30.0;
 
 async function loadBytes(url: string): Promise<Uint8Array> {
   return new Uint8Array(await (await okFetch(url)).arrayBuffer());
@@ -998,9 +980,9 @@ function solveSequentialArc(
 ): RtkConvergenceEpoch[] {
   const seq = solveRtkArc(singleArc.epochs, {
     baseM,
-    model: RTK_MODEL,
-    baselinePriorSigmaM: 100.0,
-    ambiguityPriorSigmaM: 1000.0,
+    model: RTK_SEQUENTIAL_MODEL,
+    baselinePriorSigmaM: RTK_PRIOR_SIGMA_M,
+    ambiguityPriorSigmaM: RTK_PRIOR_SIGMA_M,
     wavelengthsM: singleArc.wavelengthsM,
     offsetsM: singleArc.offsetsM,
   });
@@ -1030,27 +1012,20 @@ export function solveRtkDemo(assets: RtkAssetBundle): RtkDemoResult {
   const truthBaselineM = subVec3(roverArpM, baseArpM);
 
   const buildStart = performance.now();
-  const singleArc = buildRinexRtkArc(sp3, baseObs, roverObs, RTK_ARC_OPTIONS);
-  buildDualFrequencyRinexRtkArc(sp3, baseObs, roverObs, RTK_ARC_OPTIONS);
+  const singleArc = buildRinexRtkArc(sp3, baseObs, roverObs);
+  buildDualFrequencyRinexRtkArc(sp3, baseObs, roverObs);
   const convergence = solveSequentialArc(singleArc, baseArpM);
   const buildMs = performance.now() - buildStart;
 
   const floatStart = performance.now();
   const floatSolution = solveStaticRinexRtkBaseline(sp3, baseObs, roverObs, {
     baseM: baseArpM,
-    model: RTK_MODEL,
-    arcOptions: RTK_ARC_OPTIONS,
-    preprocessing: { cycleSlip: "splitArc" },
-    opts: { float: RTK_SOLVE_OPTIONS, fixed: RTK_SOLVE_OPTIONS },
   }) as { floatSolution: { baselineM: number[] } };
   const floatMs = performance.now() - floatStart;
 
   const fixedStart = performance.now();
   const fixedSolution = solveWideLaneFixedRinexRtkBaseline(sp3, baseObs, roverObs, {
     baseM: baseArpM,
-    model: RTK_MODEL,
-    arcOptions: RTK_ARC_OPTIONS,
-    opts: { float: RTK_SOLVE_OPTIONS, fixed: RTK_SOLVE_OPTIONS },
   }) as {
     fixedBaselineM: number[];
     integerStatus: string;

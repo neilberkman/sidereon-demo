@@ -170,7 +170,6 @@ for (let index = 0; index < rinexObs.epochCount; index++) {
       dayOfYear: dayOfYear(t),
       initialGuess: [lastPositionM[0], lastPositionM[1], lastPositionM[2], 0],
       corrections: { ionosphere: false, troposphere: true },
-      withGeodetic: true,
     });
     const residuals = Array.from(solution.residualsM);
     const residualRmsM = Math.sqrt(residuals.reduce((a, b) => a + b * b, 0) / Math.max(1, residuals.length));
