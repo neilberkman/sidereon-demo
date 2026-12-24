@@ -3,7 +3,7 @@ import test from "node:test";
 
 // The build defines the engine version; the snippets module reads it when it
 // builds the install lines, so define it before loading the module.
-(globalThis as { __SIDEREON_VERSION__?: string }).__SIDEREON_VERSION__ = "4.7.0";
+(globalThis as { __SIDEREON_VERSION__?: string }).__SIDEREON_VERSION__ = "4.8.0";
 const { CAPABILITIES, FOLD_CLOSE, FOLD_OPEN, LANGUAGES, splitFold, stripFold } = await import("../src/snippets.js");
 
 const examples = LANGUAGES.flatMap((lang) =>
@@ -56,5 +56,5 @@ test("the Go SP3 constant folds its data and keeps its closing line", () => {
 
 test("the Elixir install snippet follows the engine minor version", () => {
   const elixir = LANGUAGES.find((l) => l.id === "elixir")!;
-  assert.equal(elixir.install, '{:sidereon, "~> 4.7"}');
+  assert.equal(elixir.install, '{:sidereon, "~> 4.8"}');
 });
