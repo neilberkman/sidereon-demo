@@ -538,11 +538,7 @@ const api = {
     const station = new GroundStation(lat, lon, 0);
     let found;
     try {
-      // A positive tolerance scans for the mask crossings at the stated step.
-      // The default search looks only at the culminations and halfway between
-      // them, and misses the pass of a satellite that dips below the mask and
-      // rises again near the end of a window as short as this one.
-      found = fleet.passes(station, start, end, PASS_MASK_DEG, 120, 1e-3);
+      found = fleet.passes(station, start, end, PASS_MASK_DEG);
     } finally {
       station.free();
     }

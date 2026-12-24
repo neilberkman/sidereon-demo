@@ -57,7 +57,7 @@
         ]
       },
       "surfaces": {
-        "notebook": "/Users/neil/xuku/sidereon-python/examples/static_occupation_vs_cors.ipynb",
+        "notebook": "examples/static_occupation_vs_cors.ipynb",
         "renderedNotebook": "/static-occupation/",
         "browserQuickReplay": "live RTK panel, 40 obs epochs and 24 SP3 epochs"
       },
