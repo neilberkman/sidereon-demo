@@ -380,8 +380,7 @@ export function upcomingPasses(
   try {
     for (const s of sats) {
       try {
-        // Step and tolerance as in the worker's passes().
-        const passes = s.tle.findPasses(station, start, end, maskDeg, 120, 1e-3);
+        const passes = s.tle.findPasses(station, start, end, maskDeg);
         for (const p of passes) {
           const aos = new Date(Number(p.aosUnixUs / 1000n));
           if (aos.getTime() < from.getTime()) continue; // already in view
