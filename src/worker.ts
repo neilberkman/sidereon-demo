@@ -478,11 +478,10 @@ const api = {
     startMicros: bigint,
     endMicros: bigint,
     thresholdKm: number,
-    coarseStepSeconds: number | undefined,
     topN: number,
   ): ScreenResult {
-    // Omit finder options when no positive step is requested so 4.5.0's default
-    // Skyfield 1.54 TEME range-minima finder runs instead of the fixed-step scan.
+    // Without finder options the engine's default runs, the Skyfield 1.54 TEME
+    // range-minima finder, instead of a scan with a fixed step.
     const hits = screenTcaCandidates(
       primaryL1,
       primaryL2,
@@ -490,7 +489,7 @@ const api = {
       startMicros,
       endMicros,
       thresholdKm,
-      coarseStepSeconds && coarseStepSeconds > 0 ? { coarseStepSeconds } : undefined,
+      undefined,
     );
     const startMs = Number(startMicros / 1000n);
     const mapped: ConjunctionHit[] = (hits ?? []).map((h) => {
@@ -539,6 +538,10 @@ const api = {
     const station = new GroundStation(lat, lon, 0);
     let found;
     try {
+      // A positive tolerance scans for the mask crossings at the stated step.
+      // The default search looks only at the culminations and halfway between
+      // them, and misses the pass of a satellite that dips below the mask and
+      // rises again near the end of a window as short as this one.
       found = fleet.passes(station, start, end, PASS_MASK_DEG, 120, 1e-3);
     } finally {
       station.free();

@@ -2224,7 +2224,6 @@ async function runConjunction(): Promise<void> {
       start,
       end,
       CONJ_THRESHOLD_KM,
-      undefined,
       CONJ_TOP_N,
     );
     const ms = performance.now() - t0;
