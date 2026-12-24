@@ -43,7 +43,7 @@ test("copied text carries no marker and matches the displayed parts", () => {
 
 test("the Rust SPP literal fills the remaining fields from Default", () => {
   const rust = LANGUAGES.find((l) => l.id === "rust")!.caps.spp;
-  assert.match(stripFold(rust), /robust: None,\n {4}\.\.SolveInputs::default\(\)\n\};/);
+  assert.match(stripFold(rust), /initial_guess: [^\n]+\n {4}\.\.SolveInputs::default\(\)[^\n]*\n\};/);
 });
 
 test("the Go SP3 constant folds its data and keeps its closing line", () => {
