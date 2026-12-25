@@ -9,7 +9,7 @@ interfaces in Rust, Python, C, Go, Elixir, and JavaScript.
 | --- | --- | --- |
 | Rust | `cargo add sidereon` | crates.io/crates/sidereon |
 | Python | `pip install sidereon` | pypi.org/project/sidereon |
-| Elixir | `{:sidereon, "~> 4.8"}` in `mix.exs` | hex.pm/packages/sidereon |
+| Elixir | `{:sidereon, "~> 4.9"}` in `mix.exs` | hex.pm/packages/sidereon |
 | JavaScript / WASM | `npm i @neilberkman/sidereon` | npmjs.com/package/@neilberkman/sidereon |
 | Go | `go get sidereon.dev/go/v4` | pkg.go.dev/sidereon.dev/go/v4 |
 | C | link `libsidereon` + the cbindgen header | github.com/neilberkman/sidereon-c |
