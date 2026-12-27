@@ -2509,6 +2509,19 @@ body.globe-focus .overlay-card {
 /* =====================================================================
    RESPONSIVE
    ===================================================================== */
+/* The whole bar does not fit into windows of 901 to 1100 px. The WASM badge
+   goes first, as the hero stage states the same, then the telemetry. */
+@media (max-width: 1100px) {
+  .badge {
+    display: none;
+  }
+}
+@media (max-width: 1000px) {
+  .telem {
+    display: none;
+  }
+}
+
 @media (max-width: 900px) {
   .wrap {
     padding: 0 20px;
