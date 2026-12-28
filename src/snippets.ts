@@ -473,7 +473,7 @@ SIDEREON_FOLD_CLOSE
 sp3 = sidereon.load_sp3(SP3.encode())
 
 # GPS L1 pseudoranges (m) for the satellites in view at the epoch.
-# No corrections are stated, so this is a geometry-only L1 solve.
+# Both corrections are switched off, so this is a geometry-only L1 solve.
 config = sidereon.SppConfig(
     observations=[
         sidereon.SppObservation("G08", 23_825_519.8),
@@ -487,6 +487,7 @@ config = sidereon.SppConfig(
     t_rx_second_of_day_s=43_200.0,
     day_of_year=176.5,
     initial_guess=[4_500_000, 500_000, 4_500_000, 0.0],
+    corrections=sidereon.SppCorrections(ionosphere=False, troposphere=False),
 )
 
 solution = sidereon.solve_spp(sp3, config)
