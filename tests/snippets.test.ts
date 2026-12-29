@@ -43,7 +43,16 @@ test("copied text carries no marker and matches the displayed parts", () => {
 
 test("the Rust SPP literal fills the remaining fields from Default", () => {
   const rust = LANGUAGES.find((l) => l.id === "rust")!.caps.spp;
-  assert.match(stripFold(rust), /initial_guess: [^\n]+\n {4}\.\.SolveInputs::default\(\)[^\n]*\n\};/);
+  assert.match(stripFold(rust), /initial_guess: [^\n]+\n {4}corrections: [^\n]+\n {4}\.\.SolveInputs::default\(\)[^\n]*\n\};/);
+});
+
+test("every SPP example switches both corrections off", () => {
+  for (const l of LANGUAGES) {
+    const code = stripFold(l.caps.spp);
+    for (const name of ["ionosphere", "troposphere"]) {
+      assert.match(code, new RegExp(`\\b${name}\\s*[:=]\\s*false\\b`, "i"), `${l.id}: ${name}`);
+    }
+  }
 });
 
 test("the Go SP3 constant folds its data and keeps its closing line", () => {
