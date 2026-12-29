@@ -88,7 +88,7 @@ let look = look_angle(&elements, station, when)?;
 println!("az {:.2} el {:.2} range {:.1} km",
     look.azimuth_deg, look.elevation_deg, look.range_km);`,
       spp: `use sidereon::{load_sp3, solve_spp};
-use sidereon::positioning::{Observation, SolveInputs, SolvePolicy};
+use sidereon::positioning::{Corrections, Observation, SolveInputs, SolvePolicy};
 
 // Precise orbits (SP3-c), trimmed to the satellites and epoch below.
 const SP3: &str = r#"#cP2020  6 24  9 45  0.00000000      19 TRACK IGb14 FIT GRGS
@@ -267,7 +267,8 @@ let inputs = SolveInputs {
     t_rx_second_of_day_s: 43_200.0,
     day_of_year: 176.5,
     initial_guess: [4.5e6, 0.5e6, 4.5e6, 0.0],
-    ..SolveInputs::default()   // no atmosphere corrections: geometry-only L1 solve
+    corrections: Corrections { ionosphere: false, troposphere: false },   // geometry-only L1 solve
+    ..SolveInputs::default()
 };
 
 let fix = solve_spp(&sp3, &inputs, true, SolvePolicy::default())?;
@@ -741,7 +742,7 @@ SidereonObservation obs[] = {
     { "G08", 23825519.8 }, { "G10", 22717690.1 }, { "G16", 20478653.4 },
     { "G18", 21768335.2 }, { "G20", 21248327.7 }, { "G21", 20808709.8 },
 };
-/* The defaults have no atmosphere corrections: a geometry-only L1 solve. */
+/* Both corrections are switched off: a geometry-only L1 solve. */
 SidereonSppInputs inputs;
 if (sidereon_spp_inputs_init(&inputs) != SIDEREON_STATUS_OK) {
     sidereon_last_error_message(err, sizeof err);
@@ -756,6 +757,8 @@ inputs.day_of_year = 176.5;
 inputs.initial_guess[0] = 4.5e6;
 inputs.initial_guess[1] = 0.5e6;
 inputs.initial_guess[2] = 4.5e6;
+inputs.ionosphere = false;
+inputs.troposphere = false;
 
 SidereonSppSolution *sol = NULL;
 if (sidereon_solve_spp(sp3, &inputs, &sol) != SIDEREON_STATUS_OK) {
@@ -982,7 +985,9 @@ SIDEREON_FOLD_CLOSE
 with {:ok, sp3} <- Sidereon.GNSS.SP3.parse(sp3_data),
      {:ok, solution} <-
        Sidereon.GNSS.Positioning.solve(sp3, observations, ~N[2020-06-24 12:00:00],
-         initial_guess: [4_500_000.0, 500_000.0, 4_500_000.0, 0.0]) do
+         initial_guess: [4_500_000.0, 500_000.0, 4_500_000.0, 0.0],
+         ionosphere: false,
+         troposphere: false) do
   solution.position       # %{x_m, y_m, z_m} ECEF m ~ {4484140, 550577, 4487571}
   solution.rx_clock_s     # receiver clock bias, seconds
   solution.geodetic       # %{lat_rad, lon_rad, height_m}
@@ -1197,7 +1202,7 @@ SIDEREON_FOLD_CLOSE
 const sp3 = loadSp3(new TextEncoder().encode(SP3));
 
 // GPS L1 pseudoranges (m) for the satellites in view at the epoch.
-// No corrections are stated, so this is a geometry-only L1 solve.
+// Both corrections are switched off, so this is a geometry-only L1 solve.
 const solution = sp3.solveSpp({
   observations: [
     { satelliteId: "G08", pseudorangeM: 23825519.8 },
@@ -1211,6 +1216,7 @@ const solution = sp3.solveSpp({
   tRxSecondOfDayS: 43200.0,
   dayOfYear: 176.5,
   initialGuess: [4.5e6, 0.5e6, 4.5e6, 0],
+  corrections: { ionosphere: false, troposphere: false },
 });
 
 console.log(solution.positionM); // ECEF m ~ [4484140, 550577, 4487571]
@@ -1478,6 +1484,8 @@ func main() {
 		TRxSecondOfDayS: 43200.0,
 		DayOfYear:       176.5,
 		InitialGuess:    [4]float64{4.5e6, 0.5e6, 4.5e6, 0},
+		Ionosphere:      false, // geometry-only L1 solve
+		Troposphere:     false,
 	})
 	if err != nil {
 		panic(err)
