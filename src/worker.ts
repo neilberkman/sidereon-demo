@@ -483,8 +483,7 @@ const api = {
     // Without finder options the engine's default runs, the Skyfield 1.54 TEME
     // range-minima finder, instead of a scan with a fixed step.
     const hits = screenTcaCandidates(
-      primaryL1,
-      primaryL2,
+      { line1: primaryL1, line2: primaryL2 },
       secondaries,
       startMicros,
       endMicros,
