@@ -48,7 +48,7 @@ jobs:
           trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
 
           ready=false
-          for attempt in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl --fail --silent --show-error "$BASE" >/dev/null; then
               ready=true
               break
@@ -65,10 +65,18 @@ jobs:
           timeout 150s node scripts/verify-attitude.mjs 2>&1 | tee browser-evidence/verify-attitude.log
           timeout 180s node scripts/verify-rtk.mjs 2>&1 | tee browser-evidence/verify-rtk.log
           mv screenshots browser-evidence/local-screenshots
-      - name: Check Go module discovery page
+      - name: Check Go module discovery pages
         run: |
-          for major in v3 v4; do
-            grep -Fq "<meta name=\"go-import\" content=\"sidereon.dev/go/${major} git https://github.com/neilberkman/sidereon-go\">" "dist/go/${major}/index.html"
+          pages=(dist/go/index.html dist/go/v{3,4}/index.html dist/go/native/*/v4/index.html)
+          test "${#pages[@]}" = 10
+          : > "$RUNNER_TEMP/go-imports"
+          for page in "${pages[@]}"; do
+            route=${page#dist/}
+            route=${route%/index.html}
+            prefix=${route%/native/*}
+            expected="<meta name=\"go-import\" content=\"sidereon.dev/$prefix git https://github.com/neilberkman/sidereon-go\">"
+            grep -Fq "$expected" "$page"
+            echo "$route $expected" >> "$RUNNER_TEMP/go-imports"
           done
       - name: Compress the engine
         run: node scripts/brotli-engine.mjs dist dist-br
@@ -181,30 +189,27 @@ jobs:
       - name: Verify live Go module discovery
         if: github.event_name != 'pull_request'
         run: |
-          for major in v3 v4; do
-            expected="<meta name=\"go-import\" content=\"sidereon.dev/go/${major} git https://github.com/neilberkman/sidereon-go\">"
-            grep -Fq "$expected" "dist/go/${major}/index.html"
+          while read -r route expected; do
             verified=0
             for attempt in $(seq 1 12); do
-              if curl --fail --silent --show-error \
-                -D /tmp/live-go-import-headers.txt \
-                "https://sidereon.dev/go/${major}?go-get=1&deploy=${GITHUB_SHA}-${attempt}" \
-                -o /tmp/live-go-import.html; then
-                if grep -Eiq '^content-type:[[:space:]]*text/html([;[:space:]]|$)' /tmp/live-go-import-headers.txt \
-                  && grep -Fq "$expected" /tmp/live-go-import.html; then
-                  echo "live Go module discovery metadata verified for ${major}"
-                  verified=1
-                  break
-                fi
+              if response=$(curl --fail --silent --show-error --location --proto-redir '=https' \
+                --write-out '%{http_code} %{content_type}' \
+                "https://sidereon.dev/${route}?go-get=1&deploy=${GITHUB_SHA}-${attempt}" \
+                -o "$RUNNER_TEMP/live-go-import.html") \
+                && grep -Eiq '^200 text/html([;[:space:]]|$)' <<< "$response" \
+                && grep -Fq "$expected" "$RUNNER_TEMP/live-go-import.html"; then
+                echo "live Go module discovery metadata verified for ${route}"
+                verified=1
+                break
               fi
-              echo "attempt $attempt: waiting for Go module route propagation (${major})"
+              echo "attempt $attempt: waiting for Go module route propagation (${route})"
               sleep 5
             done
             if [ "$verified" -ne 1 ]; then
-              echo "live Go module discovery metadata is missing or malformed for ${major}" >&2
+              echo "live Go module discovery metadata is missing or malformed for ${route}" >&2
               exit 1
             fi
-          done
+          done < "$RUNNER_TEMP/go-imports"
       - name: Wait for every uploaded file on the CDN
         if: github.event_name != 'pull_request'
         run: |

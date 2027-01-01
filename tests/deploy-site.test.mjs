@@ -65,6 +65,25 @@ function extractStepPython(stepName) {
   return `${body.map((line) => line.slice(indent)).join("\n")}\n`;
 }
 
+const GO_PLATFORMS = [
+  "darwin-amd64", "darwin-arm64",
+  "linux-amd64-glibc", "linux-amd64-musl", "linux-arm64-glibc", "linux-arm64-musl",
+  "windows-amd64-gnu",
+];
+const GO_ROUTES = ["go", "go/v3", "go/v4", ...GO_PLATFORMS.map((platform) => `go/native/${platform}/v4`)];
+
+test("Go verifies the repository prefix for every native module and keeps both major import paths", () => {
+  for (const route of GO_ROUTES) {
+    const html = readFileSync(join("public", route, "index.html"), "utf8");
+    const prefix = route.startsWith("go/native/") ? "go" : route;
+    const expected = `sidereon.dev/${prefix} git https://github.com/neilberkman/sidereon-go`;
+    const head = html.split("</head>")[0];
+    const imports = [...head.matchAll(/<meta name="go-import" content="([^"]+)">/g)];
+    assert.deepEqual(imports.map((match) => match[1]), [expected], route);
+    if (route !== "go") assert.ok(html.includes(`<code>sidereon.dev/${route}</code>`), route);
+  }
+});
+
 function makeFixtureTree(root) {
   mkdirSync(join(root, "dist/assets"), { recursive: true });
   mkdirSync(join(root, "dist-br/assets"), { recursive: true });
@@ -130,6 +149,10 @@ test("upload probes the bare /assets/*.br.wasm URL with browser Accept-Encoding 
   const root = mkdtempSync(join(tmpdir(), "deploy-site-"));
   try {
     makeFixtureTree(root);
+    for (const route of GO_ROUTES) {
+      mkdirSync(join(root, "dist", route), { recursive: true });
+      writeFileSync(join(root, "dist", route, "index.html"), readFileSync(join("public", route, "index.html")));
+    }
     const stored = new Map();
     const events = [];
     const cdnRequests = [];
@@ -183,6 +206,11 @@ test("upload probes the bare /assets/*.br.wasm URL with browser Accept-Encoding 
     });
 
     assert.equal(result.code, 0, result.output);
+    for (const route of GO_ROUTES) {
+      const page = `${route}/index.html`;
+      assert.deepEqual(stored.get(page)?.body, readFileSync(join("public", page)), page);
+      assert.match(stored.get(page)?.contentType, /^text\/html\b/, page);
+    }
     assert.ok(stored.get(ENGINE_REL)?.body.equals(BR_WASM), "engine must be uploaded brotli-compressed");
     assert.equal(stored.get(ENGINE_REL)?.contentType, "application/wasm");
     assert.equal(cdnRequests.length, 1);
